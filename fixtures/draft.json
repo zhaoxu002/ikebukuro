@@ -1,0 +1,16 @@
+{
+  "concepts": [
+    {"key":"PurchaseOrder","label":"采购订单","description":"企业向供应商发出的采购凭证。","evidenceIds":["S3"]},
+    {"key":"Supplier","label":"供应商","evidenceIds":["S2","S3"]},
+    {"key":"UrgentPurchaseOrder","label":"紧急采购订单","evidenceIds":["S3"]}
+  ],
+  "dataProperties": [
+    {"key":"expectedDate","label":"预计交付日期","owner":"PurchaseOrder","dataType":"date","evidenceIds":["S1","S3"]}
+  ],
+  "relations": [
+    {"key":"hasSupplier","label":"所属供应商","source":"PurchaseOrder","target":"Supplier","evidenceIds":["S2","S3"]}
+  ],
+  "inheritances": [
+    {"child":"UrgentPurchaseOrder","parent":"PurchaseOrder","evidenceIds":["S3"]}
+  ]
+}

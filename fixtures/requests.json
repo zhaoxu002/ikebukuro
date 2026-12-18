@@ -1,0 +1,134 @@
+[
+  {
+    "operation": "createOntology",
+    "body": {
+      "name": "采购",
+      "goal": "识别采购订单"
+    },
+    "method": "POST",
+    "path": "/api/v1/ontologies"
+  },
+  {
+    "operation": "importSource",
+    "body": {
+      "name": "orders.sql",
+      "type": "SQL",
+      "content": "CREATE TABLE orders (id bigint);"
+    },
+    "method": "POST",
+    "path": "/api/v1/ontologies/7/sources"
+  },
+  {
+    "operation": "updateOntology",
+    "body": {
+      "revision": 1,
+      "name": "采购",
+      "goal": "识别采购订单",
+      "workspace": {
+        "sourceVersionIds": [
+          "41"
+        ],
+        "allowPartial": false,
+        "decisions": []
+      }
+    },
+    "method": "PUT",
+    "path": "/api/v1/ontologies/7"
+  },
+  {
+    "operation": "generate",
+    "key": "clarify1",
+    "body": {
+      "task": "CLARIFY",
+      "revision": 2
+    },
+    "method": "POST",
+    "path": "/api/v1/ontologies/7/runs"
+  },
+  {
+    "operation": "updateOntology",
+    "body": {
+      "revision": 2,
+      "name": "采购",
+      "goal": "识别采购订单",
+      "workspace": {
+        "sourceVersionIds": [
+          "41"
+        ],
+        "allowPartial": false,
+        "clarificationRunId": "80",
+        "decisions": [
+          {
+            "questionId": "Q1",
+            "state": "ANSWERED",
+            "text": "需要区分紧急订单"
+          }
+        ]
+      }
+    },
+    "method": "PUT",
+    "path": "/api/v1/ontologies/7"
+  },
+  {
+    "operation": "estimate",
+    "body": {
+      "task": "GENERATE",
+      "revision": 3
+    },
+    "method": "POST",
+    "path": "/api/v1/ontologies/7/context-estimates"
+  },
+  {
+    "operation": "generate",
+    "key": "gen1",
+    "body": {
+      "task": "GENERATE",
+      "revision": 3
+    },
+    "method": "POST",
+    "path": "/api/v1/ontologies/7/runs"
+  },
+  {
+    "operation": "createFeedback",
+    "body": {
+      "target": "K/PurchaseOrder",
+      "text": "显示名改为采购单"
+    },
+    "method": "POST",
+    "path": "/api/v1/ontologies/7/model-versions/91/feedback"
+  },
+  {
+    "operation": "editFeedback",
+    "body": {
+      "revision": 1,
+      "text": "改名为采购单，保留英文标识"
+    },
+    "method": "PATCH",
+    "path": "/api/v1/ontologies/7/model-versions/91/feedback/5"
+  },
+  {
+    "operation": "generate",
+    "key": "revise1",
+    "body": {
+      "task": "REVISE",
+      "revision": 3,
+      "baseVersionId": "91",
+      "feedback": [
+        {
+          "feedbackId": "5",
+          "revision": 2
+        }
+      ]
+    },
+    "method": "POST",
+    "path": "/api/v1/ontologies/7/runs"
+  },
+  {
+    "operation": "adopt",
+    "body": {
+      "revision": 3
+    },
+    "method": "POST",
+    "path": "/api/v1/ontologies/7/model-versions/92/adopt"
+  }
+]

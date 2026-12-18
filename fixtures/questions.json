@@ -1,0 +1,1 @@
+{"questions":[{"questionId":"Q1","question":"紧急采购订单是否需要单独建类？","reason":"这会影响采购订单的继承层级。","options":["作为子类","只作为标记"],"evidenceIds":["S3"]}]}

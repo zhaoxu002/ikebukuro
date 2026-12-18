@@ -1,0 +1,25 @@
+{
+  "name": "ikebukuro",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "antd": "^5.24.0",
+    "cytoscape": "^3.32.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "vite": "^6",
+    "vitest": "^3",
+    "jsdom": "^26",
+    "@testing-library/react": "^16"
+  }
+}

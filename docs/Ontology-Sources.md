@@ -1,0 +1,112 @@
+# Ontology Model · 资料导入与建模 API v2
+
+2026-12-18 · 实现设计 · Java 21 / Spring Boot / PostgreSQL / React
+
+配套文件 **Ontology-Sources.openapi.yaml** 定义 HTTP 字段、必填项、枚举及返回码，**Ontology-Sources.sql** 提供全产品空库脚本。本文定义跨字段校验、事务和交互行为。沿用 Ontology-Model.md §4 的 ModelDraft 和 §10 的 Finding。原有 /api/demo 保持独立。采用和反馈见主文档与正式 OpenAPI。多人权限暂缓。
+
+## 1　一次建模的边界
+
+文件选择与粘贴共用 UTF-8 JSON 接口。前端读取文本，后端静态解析并保留原文。用户选择具体版本，提交目标和已回答的问题。服务端一次打包全部入选材料，调用一次 DeepSeek，校验结果后用 Jena 生成 TTL。导入和估算不调用 LLM。没有 RAG、分批融合或中间业务知识表。
+
+| 数据 | PostgreSQL 存储 | 约束 |
+|---|---|---|
+| 资料 | knowledge_source | 一个本体下允许同名，按 ID 区分。名称、类型固定 |
+| 文件版本 | knowledge_source_version | 原文 text，解析结果 jsonb。内容、位置、解析策略均不可原地覆盖 |
+| 建模运行 | generation_run | snapshot 固定输入，findings 保存诊断，usage_json 保存实际用量 |
+| 候选版本 | model_version | 一次成功运行一个 TTL 快照及 evidence_map，失败不创建 |
+
+表中列出与资料相关的四个对象。SQL 同时包含 ontology、feedback 及对应外键。原型的文件存储适配器直接读写 PG text，保留解码后的内容，不保证还原文件编码或 BOM。
+
+## 2　资料解析
+
+默认单份上限 5 MiB，按清除开头 UTF-8 BOM 后的 UTF-8 字节数计算。拒绝 NUL、非法编码和纯空白。保留换行、缩进和 Unicode 原貌。contentHash 为存储文本 UTF-8 的 SHA-256 小写十六进制。SQL 方言与应用数据库独立，第一版默认解析 PostgreSQL DDL；其他方言支持范围按实际样本验证。parserVersion 包含解析器、方言、策略版本。
+
+parsed_content 统一为 Parsed。以下示例对应原文 `CREATE TABLE orders (id bigint);`，区间按 Java / JavaScript 的 UTF-16 码元计，start 从 0 开始、end 不含末尾。行号从 1 起，两端含，CRLF 按一次换行计。后端从原文切片得到 quote，禁止从格式化 SQL 反推位置。
+
+```json
+{
+  "fragments": [
+    {"kind":"TABLE","localId":"T1","table":"orders","span":{"start":0,"end":32,"startLine":1,"endLine":1}},
+    {"kind":"COLUMN","localId":"C1","table":"orders","column":"id","sqlType":"bigint","span":{"start":21,"end":30,"startLine":1,"endLine":1}}
+  ],
+  "issues":[]
+}
+```
+
+| kind | 处理规则 |
+|---|---|
+| TABLE / COLUMN | 表名保留 schema 和标识符大小写语义。字段带 SQL 类型、显式可空性与注释。未知项省略。按 table 分组预览 |
+| CONSTRAINT | PK、FK、UNIQUE、CHECK 独立定位。联合键保持顺序，FK 两端等长且非空，CHECK 必带 expression |
+| RAW_DDL | 独立 COMMENT ON 用原语句补充依据，能识别的 ALTER TABLE 新增约束生成 CONSTRAINT。仅能确认属于安全 DDL 的未支持片段可带警告回退。禁止执行 SQL |
+| SECTION | Markdown 按标题路径、文档顺序切分，保留标题和正文，父节不重复子节。无标题用空路径。表格、代码块保持完整 |
+
+同一版本 localId 唯一，区间允许合理嵌套。多个语句分别记录证据。独立注释不拼接成虚假的连续原文。跳过 INSERT、凭据及无法判定安全的片段，记录 Issue；若父片段覆盖敏感内容也必须排除或缩小范围。文档、注释均当作数据，不能改变系统指令。不得将未经筛选的整份原文追加给模型。
+
+- SUCCESS 有可用片段且无遗漏。PARTIAL 有可用片段和警告，须显式传 allowPartial=true。FAILED 无可用片段，保留原文和错误，禁止入选。
+- 新建和替换同步解析。有效文本即使解析失败也返回 201，当前指针指向最新上传版本，界面可改选之前可用的版本。整个流程不生成业务实体或自动确认事实。
+
+## 3　正式 API 与联调
+
+路径前缀 /api/v1/ontologies/{ontologyId}。请求和响应统一 UTF-8 JSON。禁止重复键、未知字段、null 和隐式转换。非法 JSON 返回 400，超大 413，语义校验失败 422，版本冲突 409，越权和不可见资源统一 404，内部错误 500。错误对象仅含 findings 数组，path 为 JSON Pointer，禁止返回内部堆栈。POST /sources 和 POST /sources/{sourceId}/versions 解析成功与否均返回 201 Source，按 current.parseStatus 展示。详情、历史、归档和所有正式字段见 OpenAPI。下列示例按顺序使用不同类型的 revision。
+
+1. POST /api/v1/ontologies 创建本体，假设返回 ontologyId=7、revision=1。
+2. POST /sources 上传 orders.sql，返回 sourceId=9、current.versionId=41。上传不自动选中。UI 勾选后 PUT 保存。
+3. PUT /api/v1/ontologies/7，返回 revision=2。
+4. 依次 POST /context-estimates 和 /runs，后者带 Idempotency-Key。成功模型假设为 91。
+5. 新增意见，假设返回 feedbackId=5、revision=1。再次提交 /runs 时换新的键，提交本体 revision=2 和意见 revision=1。
+
+```json
+[
+ {"name":"采购","goal":"识别采购订单"},
+ {"name":"orders.sql","type":"SQL","content":"CREATE TABLE orders (id bigint);"},
+ {"revision":1,"name":"采购","goal":"识别采购订单","workspace":{"sourceVersionIds":["41"],"allowPartial":false,"decisions":[]}},
+ {"task":"GENERATE","revision":2},
+ {"target":"MODEL","text":"请检查是否遗漏供应商关系，依据不足请保留空引用。"},
+ {"task":"REVISE","revision":2,"baseVersionId":"91","feedback":[{"feedbackId":"5","revision":1}]}
+]
+```
+
+示例数组各项分别作为请求体发送。若选择澄清，先发送 task=CLARIFY，成功后 PUT 保存 clarificationRunId 和 decisions，使用响应中新 revision 继续。完整路径和请求见 fixtures/requests.json。
+
+## 4　快照与证据
+
+generation_run.snapshot 按以下内部结构持久化，引用类型来自 OpenAPI。不可变快照保留已选输入、模板版本、格式化算法和模型配置。使用数据库主键的内部部分禁止直接交给模型。
+
+```typescript
+type Snapshot = {
+  request: RunRequest
+  namespace: string
+  goal: string
+  workspace: Workspace
+  answers: {question:string,answer:string}[]
+  feedback: Feedback[]
+  modelName: string
+  promptVersion: string
+  formatterVersion: string
+  budget: Budget
+  refs: Record<string,
+    | {kind:"FILE",versionId:Id,localId:string}
+    | {kind:"GOAL"} | {kind:"ANSWER",answerIndex:number}>
+}
+```
+
+- 选材按 workspace.sourceVersionIds 顺序，版本 41 的 C1 对应 S1.C1。G1 为目标，A1 起为有效问答，answerIndex 从 0 开始。澄清不包含旧回答。未明确回答、反馈、旧模型不能作为新事实来源。原始材料按片段顺序与短 ID 打包，DDL 按表分组输出紧凑的表、列、约束和注释，Markdown 提供标题路径与原文。禁止发送全部 parsed_content 或重复拼接完整原文。
+- 修订时基线 TTL 投影为 ModelDraft，旧证据先解析成 (versionId,localId) 或准确的目标、问答原文，再映射到新 refs。资料已移除、版本已换或内容已变时去掉失效引用并记录 EVIDENCE_DROPPED，禁止沿用同名短 ID。refs 中仅保留实际发出的材料。历史模型的证据映射保持不变。
+- evidence_map 为元素地址到短 ID 数组的映射，地址见主文档 §6。回查 model_version → generation_run → snapshot.refs → 对应版本片段；仅允许该模型引用过的 ID。问题回查只允许本次成功问题引用的 ID。归档来源不影响历史引用，本体归档后所有接口不可见。目标返回原文，回答返回问题、换行、答案，文件返回 fragment、name、sourceId、versionId、quote。证据 ID 由程序校验，语义由人评估。
+
+## 5　写入边界
+
+新建来源时同一事务创建来源、首版并回填 current_version_id，提交前指针必须非空。替换和归档必须核对 baseVersionId，过期 409 VERSION_CONFLICT。版本号从 1 顺增，重复内容也允许新建。锁顺序、归档时移除选择、运行和意见规则见主文档 §3、§5、§6。禁止硬删除或更新既有版本的原文。PostgreSQL 约束无法验证 jsonb 内全部引用，必须由应用层在事务中检查。禁止记录完整 Prompt 或数据库凭据。
+
+## 6　验收用例
+
+| 场景 | 预期 |
+|---|---|
+| 同名文件、不同本体 | 不合并，跨本体读取返回 404 |
+| 带中文、emoji、CRLF 的 Markdown | 前端 slice(start,end) 与后端 quote 逐字符相同 |
+| 复合外键、独立注释、混入 INSERT | 键顺序保留，注释可定位，INSERT 不进入上下文，出现警告 |
+| 两个标签页以同一版本提交修改 | 仅一个成功，另一个 409 |
+| 空资料生成、超预算生成 | 前者允许，后者无模型调用 |
+| 同键网络重试、同键改目标 | 前者同一 runId，后者 409 |
+| 输出引用其他运行才有的 ID | 当前快照无此 ID 则失败。短 ID 重名时始终按本次快照解析 |
+| 资料更新并归档 | 旧模型证据与原文一致，无法新选入 |

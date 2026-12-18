@@ -1,0 +1,18 @@
+@prefix p: <https://example.org/ontology/procurement#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+p:PurchaseOrder a owl:Class ;
+    rdfs:label "采购订单"@zh ;
+    rdfs:comment "企业向供应商发出的采购凭证。"@zh .
+p:UrgentPurchaseOrder a owl:Class ;
+    rdfs:label "紧急采购订单"@zh ;
+    rdfs:subClassOf p:PurchaseOrder .
+p:Supplier a owl:Class ; rdfs:label "供应商"@zh .
+p:hasSupplier a owl:ObjectProperty ;
+    rdfs:label "所属供应商"@zh ;
+    rdfs:domain p:PurchaseOrder ; rdfs:range p:Supplier .
+p:expectedDate a owl:DatatypeProperty ;
+    rdfs:label "预计交付日期"@zh ;
+    rdfs:domain p:PurchaseOrder ; rdfs:range xsd:date .

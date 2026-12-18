@@ -1,0 +1,1 @@
+基于 goal、fragments 和明确 answers 生成完整 ModelDraft。只输出 concepts、dataProperties、relations、inheritances。围绕目标抽象业务对象，合并同义表达，过滤审计和技术字段。区分关联与继承，允许多继承，避免继承成环。属性 owner 与关系端点必须是已声明概念 key。表、列、规则、指标、动作不作为独立元类型。引用只支持相应陈述，冲突且未澄清的关系宁可省略。无资料时给出精简的待验证草稿。所有命名 key 跨类型唯一。数据类型仅用 Schema 枚举。

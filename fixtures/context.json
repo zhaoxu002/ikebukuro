@@ -1,0 +1,8 @@
+{
+  "goal": "梳理采购订单与供应商的关系，区分紧急采购订单。",
+  "fragments": [
+    {"id":"S1","sourceVersionId":"ddl-v1","line":1,"text":"CREATE TABLE purchase_order (supplier_id BIGINT, expected_date DATE);"},
+    {"id":"S2","sourceVersionId":"query-v1","line":1,"text":"SELECT o.expected_date FROM purchase_order o JOIN supplier s ON o.supplier_id = s.id;"},
+    {"id":"S3","sourceVersionId":"policy-v1","line":1,"text":"采购订单是企业向供应商发出的采购凭证。紧急采购订单是一种采购订单。订单记录预计交付日期。"}
+  ]
+}

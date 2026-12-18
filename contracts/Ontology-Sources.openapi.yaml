@@ -1,0 +1,2101 @@
+openapi: 3.1.0
+info:
+  title: Ontology Model API
+  version: 2.0.0
+  description: 单用户原型。统一 UTF-8 JSON。业务约束见 Ontology-Model.md 和 Ontology-Sources.md。
+paths:
+  /api/v1/ontologies/{ontologyId}/sources:
+    get:
+      operationId: listSources
+      summary: 列出当前资料
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 列出当前资料
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Source'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Sources
+    post:
+      operationId: importSource
+      summary: 创建并同步解析
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '201':
+          description: 创建并同步解析
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 文件超限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 输入不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': &id001
+          description: 版本或幂等冲突
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Import'
+      tags:
+      - Sources
+  /api/v1/ontologies/{ontologyId}/sources/{sourceId}:
+    get:
+      operationId: getSource
+      summary: 查看当前版本摘要
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: sourceId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 查看当前版本摘要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Sources
+    delete:
+      operationId: archiveSource
+      summary: 归档资料
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: sourceId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - in: query
+        name: baseVersionId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: 归档资料
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': *id001
+      tags:
+      - Sources
+  /api/v1/ontologies/{ontologyId}/sources/{sourceId}/versions:
+    get:
+      operationId: listVersions
+      summary: 倒序列出历史版本
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: sourceId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 倒序列出历史版本
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VersionSummary'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Sources
+    post:
+      operationId: replaceContent
+      summary: 追加版本并切换当前指针
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: sourceId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '201':
+          description: 追加版本并切换当前指针
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': *id001
+        '413':
+          description: 文件超限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 输入不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Replace'
+      tags:
+      - Sources
+  /api/v1/ontologies/{ontologyId}/sources/{sourceId}/versions/{versionId}:
+    get:
+      operationId: getVersion
+      summary: 读取原文、片段和解析警告
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: sourceId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: versionId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 读取原文、片段和解析警告
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Version'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Sources
+  /api/v1/ontologies/{ontologyId}/context-estimates:
+    post:
+      operationId: estimate
+      summary: 估算本次输入和输出预算
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 估算本次输入和输出预算
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Budget'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 输入不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunRequest'
+      tags:
+      - Runs
+  /api/v1/ontologies/{ontologyId}/runs:
+    post:
+      operationId: generate
+      summary: 冻结上下文并提交建模
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        '202':
+          description: 冻结上下文并提交建模
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': *id001
+        '422':
+          description: 输入不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunRequest'
+      tags:
+      - Runs
+  /api/v1/ontologies/{ontologyId}/runs/{runId}:
+    get:
+      operationId: getRun
+      summary: 轮询建模状态
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: runId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 轮询建模状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Runs
+  /api/v1/ontologies/{ontologyId}/model-versions/{modelVersionId}:
+    get:
+      operationId: getModel
+      summary: 读取候选版本
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: modelVersionId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 读取候选版本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preview'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Models
+  /api/v1/ontologies/{ontologyId}/model-versions/{modelVersionId}/evidence/{evidenceId}:
+    get:
+      operationId: getEvidence
+      summary: 按模型版本回查原文
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: modelVersionId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: evidenceId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Ref'
+        in: path
+      responses:
+        '200':
+          description: 按模型版本回查原文
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evidence'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Models
+  /api/v1/ontologies/{ontologyId}:
+    get:
+      operationId: getOntology
+      summary: 恢复本体和工作区
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 恢复本体和工作区
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ontology'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Ontology
+    put:
+      operationId: updateOntology
+      summary: 保存名称、目标、选材和回答
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 保存名称、目标、选材和回答
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ontology'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': *id001
+        '422':
+          description: 输入不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOntology'
+      tags:
+      - Ontology
+    delete:
+      operationId: archiveOntology
+      summary: 归档本体
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - in: query
+        required: true
+        name: revision
+        schema:
+          $ref: '#/components/schemas/Pos'
+      responses:
+        '204':
+          description: 归档本体
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 版本或幂等冲突
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Ontology
+  /api/v1/ontologies/{ontologyId}/model-versions:
+    get:
+      operationId: listModels
+      summary: 按生成时间倒序读取版本
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 按生成时间倒序读取版本
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModelSummary'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Models
+  /api/v1/ontologies/{ontologyId}/model-versions/{modelVersionId}/adopt:
+    post:
+      operationId: adopt
+      summary: 切换采用版本
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: modelVersionId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 切换采用版本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ontology'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': *id001
+        '422':
+          description: 输入不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Revision'
+      tags:
+      - Models
+  /api/v1/ontologies/{ontologyId}/model-versions/{modelVersionId}/diff:
+    get:
+      operationId: diff
+      summary: 与指定版本比较
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: modelVersionId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - in: query
+        required: true
+        name: fromVersionId
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: 与指定版本比较
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Diff'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Models
+  /api/v1/ontologies/{ontologyId}/runs/{runId}/evidence/{evidenceId}:
+    get:
+      operationId: questionEvidence
+      summary: 查看澄清问题依据
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: runId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: evidenceId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Ref'
+        in: path
+      responses:
+        '200':
+          description: 查看澄清问题依据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evidence'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Runs
+  /api/v1/ontologies/{ontologyId}/model-versions/{modelVersionId}/feedback:
+    get:
+      operationId: listFeedback
+      summary: 读取本版意见及状态
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: modelVersionId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 读取本版意见及状态
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Feedback'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Feedback
+    post:
+      operationId: createFeedback
+      summary: 保存意见草稿
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: modelVersionId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '201':
+          description: 保存意见草稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Feedback'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 输入不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewFeedback'
+      tags:
+      - Feedback
+  /api/v1/ontologies/{ontologyId}/model-versions/{modelVersionId}/feedback/{feedbackId}:
+    patch:
+      operationId: editFeedback
+      summary: 改写草稿
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: modelVersionId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: feedbackId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 改写草稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Feedback'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': *id001
+        '422':
+          description: 输入不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditFeedback'
+      tags:
+      - Feedback
+    delete:
+      operationId: withdrawFeedback
+      summary: 撤回草稿
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: modelVersionId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: feedbackId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - in: query
+        required: true
+        name: revision
+        schema:
+          $ref: '#/components/schemas/Pos'
+      responses:
+        '204':
+          description: 撤回草稿
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': *id001
+      tags:
+      - Feedback
+  /api/v1/ontologies:
+    get:
+      operationId: listOntologies
+      summary: 读取活动本体
+      parameters: []
+      responses:
+        '200':
+          description: 读取活动本体
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Ontology'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+      - Ontology
+    post:
+      operationId: createOntology
+      summary: 创建本体
+      parameters: []
+      responses:
+        '201':
+          description: 创建本体
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ontology'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 输入不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOntology'
+      tags:
+      - Ontology
+components:
+  schemas:
+    Id:
+      type: string
+      pattern: ^[1-9][0-9]{0,18}$
+    Text:
+      type: string
+      pattern: \S
+    Time:
+      type: string
+      format: date-time
+    Pos:
+      type: integer
+      minimum: 1
+    Count:
+      type: integer
+      minimum: 0
+    Key:
+      type: string
+      pattern: ^[A-Za-z][A-Za-z0-9_]*$
+    Ref:
+      type: string
+      pattern: ^[A-Za-z][A-Za-z0-9.]*$
+    Finding:
+      type: object
+      additionalProperties: false
+      required:
+      - severity
+      - code
+      - path
+      - message
+      properties:
+        severity:
+          type: string
+          enum:
+          - ERROR
+          - WARNING
+        code:
+          $ref: '#/components/schemas/Text'
+        path:
+          type: string
+        message:
+          $ref: '#/components/schemas/Text'
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+      - findings
+      properties:
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+          minItems: 1
+    Span:
+      type: object
+      additionalProperties: false
+      required:
+      - start
+      - end
+      - startLine
+      - endLine
+      properties:
+        start:
+          $ref: '#/components/schemas/Count'
+        end:
+          $ref: '#/components/schemas/Pos'
+        startLine:
+          $ref: '#/components/schemas/Pos'
+        endLine:
+          $ref: '#/components/schemas/Pos'
+    Issue:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - message
+      properties:
+        code:
+          $ref: '#/components/schemas/Text'
+        message:
+          $ref: '#/components/schemas/Text'
+        span:
+          $ref: '#/components/schemas/Span'
+    Table:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - localId
+      - span
+      - table
+      properties:
+        kind:
+          const: TABLE
+        localId:
+          $ref: '#/components/schemas/Ref'
+        span:
+          $ref: '#/components/schemas/Span'
+        table:
+          $ref: '#/components/schemas/Text'
+        comment:
+          $ref: '#/components/schemas/Text'
+    Column:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - localId
+      - span
+      - table
+      - column
+      - sqlType
+      properties:
+        kind:
+          const: COLUMN
+        localId:
+          $ref: '#/components/schemas/Ref'
+        span:
+          $ref: '#/components/schemas/Span'
+        table:
+          $ref: '#/components/schemas/Text'
+        column:
+          $ref: '#/components/schemas/Text'
+        sqlType:
+          $ref: '#/components/schemas/Text'
+        nullable:
+          type: boolean
+        comment:
+          $ref: '#/components/schemas/Text'
+    Constraint:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - localId
+      - span
+      - table
+      - constraintType
+      - columns
+      properties:
+        kind:
+          const: CONSTRAINT
+        localId:
+          $ref: '#/components/schemas/Ref'
+        span:
+          $ref: '#/components/schemas/Span'
+        table:
+          $ref: '#/components/schemas/Text'
+        constraintType:
+          type: string
+          enum:
+          - PK
+          - FK
+          - UNIQUE
+          - CHECK
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/Text'
+        refTable:
+          $ref: '#/components/schemas/Text'
+        refColumns:
+          type: array
+          items:
+            $ref: '#/components/schemas/Text'
+        expression:
+          $ref: '#/components/schemas/Text'
+    Section:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - localId
+      - span
+      - titlePath
+      properties:
+        kind:
+          const: SECTION
+        localId:
+          $ref: '#/components/schemas/Ref'
+        span:
+          $ref: '#/components/schemas/Span'
+        titlePath:
+          type: array
+          items:
+            $ref: '#/components/schemas/Text'
+    Raw:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - localId
+      - span
+      properties:
+        kind:
+          const: RAW_DDL
+        localId:
+          $ref: '#/components/schemas/Ref'
+        span:
+          $ref: '#/components/schemas/Span'
+    Fragment:
+      oneOf:
+      - $ref: '#/components/schemas/Table'
+      - $ref: '#/components/schemas/Column'
+      - $ref: '#/components/schemas/Constraint'
+      - $ref: '#/components/schemas/Section'
+      - $ref: '#/components/schemas/Raw'
+    Parsed:
+      type: object
+      additionalProperties: false
+      required:
+      - fragments
+      - issues
+      properties:
+        fragments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fragment'
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/Issue'
+    Import:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - type
+      - content
+      properties:
+        name:
+          $ref: '#/components/schemas/Text'
+          maxLength: 255
+        type:
+          type: string
+          enum:
+          - SQL
+          - MARKDOWN
+        content:
+          $ref: '#/components/schemas/Text'
+    Replace:
+      type: object
+      additionalProperties: false
+      required:
+      - baseVersionId
+      - content
+      properties:
+        baseVersionId:
+          $ref: '#/components/schemas/Id'
+        content:
+          $ref: '#/components/schemas/Text'
+    VersionSummary:
+      type: object
+      additionalProperties: false
+      required:
+      - versionId
+      - versionNo
+      - parseStatus
+      - createdAt
+      - parserVersion
+      - contentHash
+      - fragmentCount
+      - issueCount
+      properties:
+        versionId:
+          $ref: '#/components/schemas/Id'
+        versionNo:
+          $ref: '#/components/schemas/Pos'
+        parseStatus:
+          type: string
+          enum:
+          - SUCCESS
+          - PARTIAL
+          - FAILED
+        createdAt:
+          $ref: '#/components/schemas/Time'
+        parserVersion:
+          $ref: '#/components/schemas/Text'
+        contentHash: &id002
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        fragmentCount:
+          $ref: '#/components/schemas/Count'
+        issueCount:
+          $ref: '#/components/schemas/Count'
+    Version:
+      type: object
+      additionalProperties: false
+      required:
+      - sourceId
+      - versionId
+      - versionNo
+      - parseStatus
+      - createdAt
+      - parserVersion
+      - contentHash
+      - fragmentCount
+      - issueCount
+      - rawContent
+      - parsedContent
+      properties:
+        sourceId:
+          $ref: '#/components/schemas/Id'
+        versionId:
+          $ref: '#/components/schemas/Id'
+        versionNo:
+          $ref: '#/components/schemas/Pos'
+        parseStatus:
+          type: string
+          enum:
+          - SUCCESS
+          - PARTIAL
+          - FAILED
+        createdAt:
+          $ref: '#/components/schemas/Time'
+        parserVersion:
+          $ref: '#/components/schemas/Text'
+        contentHash: *id002
+        fragmentCount:
+          $ref: '#/components/schemas/Count'
+        issueCount:
+          $ref: '#/components/schemas/Count'
+        rawContent:
+          $ref: '#/components/schemas/Text'
+        parsedContent:
+          $ref: '#/components/schemas/Parsed'
+    Source:
+      type: object
+      additionalProperties: false
+      required:
+      - sourceId
+      - name
+      - type
+      - current
+      properties:
+        sourceId:
+          $ref: '#/components/schemas/Id'
+        name:
+          $ref: '#/components/schemas/Text'
+        type:
+          type: string
+          enum:
+          - SQL
+          - MARKDOWN
+        current:
+          $ref: '#/components/schemas/VersionSummary'
+    Budget:
+      type: object
+      additionalProperties: false
+      required:
+      - inputTokens
+      - reservedOutput
+      - contextLimit
+      - outputLimit
+      - fits
+      - findings
+      properties:
+        inputTokens:
+          $ref: '#/components/schemas/Count'
+        reservedOutput:
+          $ref: '#/components/schemas/Pos'
+        contextLimit:
+          $ref: '#/components/schemas/Pos'
+        outputLimit:
+          $ref: '#/components/schemas/Pos'
+        fits:
+          type: boolean
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+    Run:
+      type: object
+      additionalProperties: false
+      required:
+      - runId
+      - task
+      - status
+      - findings
+      - createdAt
+      properties:
+        runId:
+          $ref: '#/components/schemas/Id'
+        task:
+          type: string
+          enum:
+          - CLARIFY
+          - GENERATE
+          - REVISE
+        status:
+          type: string
+          enum:
+          - QUEUED
+          - RUNNING
+          - SUCCEEDED
+          - FAILED
+        modelVersionId:
+          $ref: '#/components/schemas/Id'
+        result:
+          $ref: '#/components/schemas/Questions'
+        baseVersionId:
+          $ref: '#/components/schemas/Id'
+        feedbackIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+        createdAt:
+          $ref: '#/components/schemas/Time'
+    Concept:
+      type: object
+      additionalProperties: false
+      required:
+      - key
+      - label
+      - evidenceIds
+      properties:
+        key:
+          $ref: '#/components/schemas/Key'
+        label:
+          $ref: '#/components/schemas/Text'
+        description:
+          $ref: '#/components/schemas/Text'
+        evidenceIds: &id003
+          type: array
+          items:
+            $ref: '#/components/schemas/Ref'
+          uniqueItems: true
+    DataProperty:
+      type: object
+      additionalProperties: false
+      required:
+      - key
+      - label
+      - owner
+      - dataType
+      - evidenceIds
+      properties:
+        key:
+          $ref: '#/components/schemas/Key'
+        label:
+          $ref: '#/components/schemas/Text'
+        description:
+          $ref: '#/components/schemas/Text'
+        owner:
+          $ref: '#/components/schemas/Key'
+        dataType:
+          type: string
+          enum:
+          - string
+          - boolean
+          - integer
+          - decimal
+          - date
+          - dateTime
+        evidenceIds: *id003
+    Relation:
+      type: object
+      additionalProperties: false
+      required:
+      - key
+      - label
+      - source
+      - target
+      - evidenceIds
+      properties:
+        key:
+          $ref: '#/components/schemas/Key'
+        label:
+          $ref: '#/components/schemas/Text'
+        description:
+          $ref: '#/components/schemas/Text'
+        source:
+          $ref: '#/components/schemas/Key'
+        target:
+          $ref: '#/components/schemas/Key'
+        evidenceIds: *id003
+    Inheritance:
+      type: object
+      additionalProperties: false
+      required:
+      - child
+      - parent
+      - evidenceIds
+      properties:
+        child:
+          $ref: '#/components/schemas/Key'
+        parent:
+          $ref: '#/components/schemas/Key'
+        evidenceIds: *id003
+    ModelDraft:
+      type: object
+      additionalProperties: false
+      required:
+      - concepts
+      - dataProperties
+      - relations
+      - inheritances
+      properties:
+        concepts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Concept'
+          minItems: 1
+        dataProperties:
+          type: array
+          items:
+            $ref: '#/components/schemas/DataProperty'
+        relations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Relation'
+        inheritances:
+          type: array
+          items:
+            $ref: '#/components/schemas/Inheritance'
+    Preview:
+      type: object
+      additionalProperties: false
+      required:
+      - modelVersionId
+      - runId
+      - model
+      - turtle
+      - findings
+      properties:
+        modelVersionId:
+          $ref: '#/components/schemas/Id'
+        runId:
+          $ref: '#/components/schemas/Id'
+        model:
+          $ref: '#/components/schemas/ModelDraft'
+        turtle:
+          $ref: '#/components/schemas/Text'
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+    FileEvidence:
+      type: object
+      additionalProperties: false
+      required:
+      - evidenceId
+      - kind
+      - sourceId
+      - versionId
+      - name
+      - fragment
+      - quote
+      properties:
+        evidenceId:
+          $ref: '#/components/schemas/Ref'
+        kind:
+          type: string
+          enum:
+          - SQL
+          - MARKDOWN
+        sourceId:
+          $ref: '#/components/schemas/Id'
+        versionId:
+          $ref: '#/components/schemas/Id'
+        name:
+          $ref: '#/components/schemas/Text'
+        fragment:
+          $ref: '#/components/schemas/Fragment'
+        quote:
+          $ref: '#/components/schemas/Text'
+    InputEvidence:
+      type: object
+      additionalProperties: false
+      required:
+      - evidenceId
+      - kind
+      - quote
+      properties:
+        evidenceId:
+          $ref: '#/components/schemas/Ref'
+        kind:
+          type: string
+          enum:
+          - GOAL
+          - ANSWER
+        quote:
+          $ref: '#/components/schemas/Text'
+    Evidence:
+      oneOf:
+      - $ref: '#/components/schemas/FileEvidence'
+      - $ref: '#/components/schemas/InputEvidence'
+    CreateOntology:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - goal
+      properties:
+        name: &id004
+          $ref: '#/components/schemas/Text'
+          maxLength: 120
+        goal:
+          $ref: '#/components/schemas/Text'
+    Revision:
+      type: object
+      additionalProperties: false
+      required:
+      - revision
+      properties:
+        revision:
+          $ref: '#/components/schemas/Pos'
+    Decision:
+      type: object
+      additionalProperties: false
+      required:
+      - questionId
+      - state
+      properties:
+        questionId:
+          $ref: '#/components/schemas/Ref'
+        state:
+          type: string
+          enum:
+          - ANSWERED
+          - SKIPPED
+          - UNSURE
+        text:
+          $ref: '#/components/schemas/Text'
+    Workspace:
+      type: object
+      additionalProperties: false
+      required:
+      - sourceVersionIds
+      - allowPartial
+      - decisions
+      properties:
+        sourceVersionIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+          uniqueItems: true
+        allowPartial:
+          type: boolean
+        clarificationRunId:
+          $ref: '#/components/schemas/Id'
+        decisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Decision'
+    UpdateOntology:
+      type: object
+      additionalProperties: false
+      required:
+      - revision
+      - name
+      - goal
+      - workspace
+      properties:
+        revision:
+          $ref: '#/components/schemas/Pos'
+        name: *id004
+        goal:
+          $ref: '#/components/schemas/Text'
+        workspace:
+          $ref: '#/components/schemas/Workspace'
+    Ontology:
+      type: object
+      additionalProperties: false
+      required:
+      - ontologyId
+      - name
+      - goal
+      - namespace
+      - revision
+      - workspace
+      - sourceCount
+      - conceptCount
+      - relationCount
+      - createdAt
+      - updatedAt
+      properties:
+        ontologyId:
+          $ref: '#/components/schemas/Id'
+        name: *id004
+        goal:
+          $ref: '#/components/schemas/Text'
+        namespace:
+          $ref: '#/components/schemas/Text'
+        revision:
+          $ref: '#/components/schemas/Pos'
+        workspace:
+          $ref: '#/components/schemas/Workspace'
+        adoptedVersionId:
+          $ref: '#/components/schemas/Id'
+        latestVersionId:
+          $ref: '#/components/schemas/Id'
+        activeRunId:
+          $ref: '#/components/schemas/Id'
+        lastRunId:
+          $ref: '#/components/schemas/Id'
+        sourceCount:
+          $ref: '#/components/schemas/Count'
+        conceptCount:
+          $ref: '#/components/schemas/Count'
+        relationCount:
+          $ref: '#/components/schemas/Count'
+        createdAt:
+          $ref: '#/components/schemas/Time'
+        updatedAt:
+          $ref: '#/components/schemas/Time'
+    Question:
+      type: object
+      additionalProperties: false
+      required:
+      - questionId
+      - question
+      - reason
+      - options
+      - evidenceIds
+      properties:
+        questionId:
+          $ref: '#/components/schemas/Ref'
+        question:
+          $ref: '#/components/schemas/Text'
+        reason:
+          $ref: '#/components/schemas/Text'
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/Text'
+          uniqueItems: true
+          maxItems: 5
+        evidenceIds: *id003
+    Questions:
+      type: object
+      additionalProperties: false
+      required:
+      - questions
+      properties:
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Question'
+          maxItems: 5
+    FeedbackRef:
+      type: object
+      additionalProperties: false
+      required:
+      - feedbackId
+      - revision
+      properties:
+        feedbackId:
+          $ref: '#/components/schemas/Id'
+        revision:
+          $ref: '#/components/schemas/Pos'
+    NewFeedback:
+      type: object
+      additionalProperties: false
+      required:
+      - target
+      - text
+      properties:
+        target: &id005
+          type: string
+          pattern: ^(MODEL|K/[A-Za-z][A-Za-z0-9_]*|I/[A-Za-z][A-Za-z0-9_]*/[A-Za-z][A-Za-z0-9_]*)$
+        text:
+          $ref: '#/components/schemas/Text'
+    EditFeedback:
+      type: object
+      additionalProperties: false
+      required:
+      - revision
+      - text
+      properties:
+        revision:
+          $ref: '#/components/schemas/Pos'
+        text:
+          $ref: '#/components/schemas/Text'
+    Feedback:
+      type: object
+      additionalProperties: false
+      required:
+      - feedbackId
+      - baseVersionId
+      - target
+      - text
+      - revision
+      - status
+      - createdAt
+      - updatedAt
+      properties:
+        feedbackId:
+          $ref: '#/components/schemas/Id'
+        baseVersionId:
+          $ref: '#/components/schemas/Id'
+        target: *id005
+        text:
+          $ref: '#/components/schemas/Text'
+        revision:
+          $ref: '#/components/schemas/Pos'
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - LOCKED
+          - SUBMITTED
+          - WITHDRAWN
+        runId:
+          $ref: '#/components/schemas/Id'
+        createdAt:
+          $ref: '#/components/schemas/Time'
+        updatedAt:
+          $ref: '#/components/schemas/Time'
+    RunRequest:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required:
+        - task
+        - revision
+        properties:
+          task:
+            const: CLARIFY
+          revision:
+            $ref: '#/components/schemas/Pos'
+      - type: object
+        additionalProperties: false
+        required:
+        - task
+        - revision
+        properties:
+          task:
+            const: GENERATE
+          revision:
+            $ref: '#/components/schemas/Pos'
+      - type: object
+        additionalProperties: false
+        required:
+        - task
+        - revision
+        - baseVersionId
+        - feedback
+        properties:
+          task:
+            const: REVISE
+          revision:
+            $ref: '#/components/schemas/Pos'
+          baseVersionId:
+            $ref: '#/components/schemas/Id'
+          feedback:
+            type: array
+            items:
+              $ref: '#/components/schemas/FeedbackRef'
+            uniqueItems: true
+    ModelSummary:
+      type: object
+      additionalProperties: false
+      required:
+      - modelVersionId
+      - runId
+      - adopted
+      - needsReview
+      - createdAt
+      properties:
+        modelVersionId:
+          $ref: '#/components/schemas/Id'
+        runId:
+          $ref: '#/components/schemas/Id'
+        baseVersionId:
+          $ref: '#/components/schemas/Id'
+        adopted:
+          type: boolean
+        needsReview:
+          type: boolean
+        createdAt:
+          $ref: '#/components/schemas/Time'
+    Change:
+      type: object
+      additionalProperties: false
+      required:
+      - target
+      - change
+      - fields
+      - feedbackIds
+      properties:
+        target: *id005
+        change:
+          type: string
+          enum:
+          - ADDED
+          - REMOVED
+          - MODIFIED
+          - UNCHANGED
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/Text'
+        feedbackIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+    Diff:
+      type: object
+      additionalProperties: false
+      required:
+      - fromVersionId
+      - toVersionId
+      - changes
+      - feedback
+      properties:
+        fromVersionId:
+          $ref: '#/components/schemas/Id'
+        toVersionId:
+          $ref: '#/components/schemas/Id'
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Change'
+        feedback:
+          type: array
+          items:
+            $ref: '#/components/schemas/Feedback'
