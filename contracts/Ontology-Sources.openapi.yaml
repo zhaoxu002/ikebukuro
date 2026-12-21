@@ -1548,6 +1548,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Finding'
+    RunUsage:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 仅包含供应商实际返回的 token 计数，缺失项不按零处理
+      properties:
+        promptTokens: {type: integer, minimum: 0}
+        completionTokens: {type: integer, minimum: 0}
+        totalTokens: {type: integer, minimum: 0}
     Run:
       type: object
       additionalProperties: false
@@ -1575,6 +1584,15 @@ components:
           - FAILED
         modelVersionId:
           $ref: '#/components/schemas/Id'
+        modelName:
+          type: string
+          description: 提交时快照中请求的模型名
+        durationMs:
+          type: integer
+          minimum: 0
+          description: 终态任务自入队至结束的总毫秒数，含排队、调用与校验
+        usage:
+          $ref: '#/components/schemas/RunUsage'
         clarificationMatches:
           type: boolean
           description: 成功澄清的目标、选材和部分解析选项是否仍与当前工作区一致

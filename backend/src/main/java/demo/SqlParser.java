@@ -284,9 +284,15 @@ final class SqlParser {
             if (take("not")) { need("null"); field.put("nullable",false); }
             else if (take("null")) field.put("nullable",true);
             else if (take("default")) {
+                int first=pos;
                 current();
                 do {
-                    if (peek().equals("(")) expression();
+                    // DEFAULT now() and other zero-argument functions are valid.
+                    // Keep rejecting bare empty expressions and empty CHECKs.
+                    if (pos>first && peek().equals("(") && pos+1<limit
+                            && tokens.get(pos+1).value.equals(")")
+                            && ID.matcher(tokens.get(pos-1).value).matches()) pos+=2;
+                    else if (peek().equals("(")) expression();
                     else pos++;
                 } while (pos<limit && !CLAUSES.contains(peek()));
             } else if (take("generated")) {

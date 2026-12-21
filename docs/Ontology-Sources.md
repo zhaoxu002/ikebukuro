@@ -19,7 +19,7 @@
 
 ## 2　资料解析
 
-默认单份上限 5 MiB，按清除开头 UTF-8 BOM 后的 UTF-8 字节数计算。拒绝 NUL、非法编码和纯空白。保留换行、缩进和 Unicode 原貌。contentHash 为存储文本 UTF-8 的 SHA-256 小写十六进制。SQL 方言与应用数据库独立，第一版默认解析 PostgreSQL DDL；其他方言支持范围按实际样本验证。parserVersion 包含解析器、方言、策略版本。
+默认单份上限 5 MiB，按清除开头 UTF-8 BOM 后的 UTF-8 字节数计算。拒绝 NUL、非法编码和纯空白。保留换行、缩进和 Unicode 原貌。contentHash 为存储文本 UTF-8 的 SHA-256 小写十六进制。SQL 方言与应用数据库独立，第一版默认解析 PostgreSQL DDL；其他方言支持范围按实际样本验证。parserVersion 包含解析器、方言、策略版本。pg-ddl-2 支持列默认值中的无参函数调用，如 DEFAULT now()。解析仅提取结构，不运行函数。历史解析结果保持原样，需重新解析时请上传新版本。
 
 parsed_content 统一为 Parsed。以下示例对应原文 `CREATE TABLE orders (id bigint);`，区间按 Java / JavaScript 的 UTF-16 码元计，start 从 0 开始、end 不含末尾。行号从 1 起，两端含，CRLF 按一次换行计。后端从原文切片得到 quote，禁止从格式化 SQL 反推位置。
 

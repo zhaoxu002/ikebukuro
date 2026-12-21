@@ -141,3 +141,4 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.studio .run-metrics { color: #385565; font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

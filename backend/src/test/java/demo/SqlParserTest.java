@@ -6,6 +6,23 @@ import java.util.HashSet;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SqlParserTest {
+    @Test void sourceTables() throws Exception {
+        var ddl=java.nio.file.Files.readString(java.nio.file.Path.of("../database/Ontology-Sources.sql"));
+        for (String name:java.util.List.of("knowledge_source","knowledge_source_version")) {
+            int begin=ddl.indexOf("CREATE TABLE "+name+" (");
+            var result=SqlParser.parse(ddl.substring(begin,ddl.indexOf(";",begin)+1));
+            assertTrue(result.get("issues").isEmpty(),name);
+        }
+    }
+    @Test void emptyCallsOnlyInDefault() {
+        var parsed=SqlParser.parse("CREATE TABLE events (created_at timestamptz DEFAULT now() NOT NULL);");
+        assertTrue(parsed.get("issues").isEmpty());
+        assertEquals("false",parsed.at("/fragments/1/nullable").asText());
+        for (String invalid:java.util.List.of("DEFAULT ()","CHECK ()")) {
+            assertTrue(SqlParser.parse("CREATE TABLE t (id int "+invalid+");").get("fragments").isEmpty());
+        }
+    }
+
     private String quote(String sql, JsonNode f) {
         return sql.substring(f.at("/span/start").asInt(),f.at("/span/end").asInt());
     }

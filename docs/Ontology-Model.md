@@ -1,6 +1,6 @@
 # Ontology Model · 产品与工程基线 v2.0
 
-2026-12-18 · 单用户 MVP · 设计基线，实施进度见 [P3 验收](P3.md)
+2026-12-18 · 单用户 MVP · 设计基线，实施进度见 [P4 本地验收](P4.md)
 
 ## 0. 开工入口
 
@@ -288,6 +288,8 @@ POST /chat/completions，Authorization 使用 Bearer 密钥。Content-Type 为 a
 只解析 choices[0].message.content；finish_reason=length 报 OUTPUT_TRUNCATED，其他非 stop 报 MODEL_INTERRUPTED，空内容 MODEL_EMPTY，非法 JSON 或额外字段 INVALID_SHAPE。HTTP 429、超时、其他上游失败分别为 MODEL_RATE_LIMITED、MODEL_TIMEOUT、MODEL_UPSTREAM。Questions 校验问题 ID 唯一、最多五条、选项去重和引用白名单。模型校验按 §4。所有上游故障均结束本次任务，前端展示可操作原因。JSON 模式仍需业务和结构校验。
 
 供应商协议参考 [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion) 与 [JSON Output](https://api-docs.deepseek.com/guides/json_mode/)。上下文预算、超时、重试策略属于项目默认值。
+
+GET O/runs/{runId} 返回快照配置的 modelName。终态提供 durationMs，从入队计至成功或失败写入，含等待、调用与校验。usage 仅提供供应商返回的有效 promptTokens、completionTokens、totalTokens，缺失不补零。版本页按版本的 runId 查询，不能用最近一次运行代替历史版本的指标。
 
 ## 6. 意见、修订和版本比较
 

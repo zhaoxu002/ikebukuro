@@ -10,7 +10,7 @@ import {
 } from "@testing-library/react";
 import { test, expect, vi, afterEach } from "vitest";
 import Studio from "./Studio";
-import { submitRun } from "./Runs";
+import { RunMetrics, submitRun } from "./Runs";
 
 const ok = (data: unknown) => ({
   ok: true,
@@ -122,4 +122,22 @@ test("completed clarification restores questions and saves explicit answers", as
       decisions: [{ questionId: "Q1", state: "ANSWERED", text: "需要" }],
     },
   });
+});
+
+test("metrics distinguish absent usage from zero and hide unfinished totals", () => {
+  const run = {
+    runId: "8",
+    task: "GENERATE" as const,
+    status: "FAILED" as const,
+    findings: [],
+    modelName: "project-model",
+    durationMs: 0,
+  };
+  const view = render(<RunMetrics run={run} />);
+  expect(view.container.textContent).toContain("供应商未返回用量");
+  expect(view.container.textContent).toContain("0 ms");
+  view.rerender(<RunMetrics run={{ ...run, usage: { promptTokens: 0 } }} />);
+  expect(view.container.textContent).toContain("输入 0 / 输出 — / 合计 —");
+  view.rerender(<RunMetrics run={{ ...run, status: "RUNNING" }} />);
+  expect(view.container.textContent).toBe("");
 });

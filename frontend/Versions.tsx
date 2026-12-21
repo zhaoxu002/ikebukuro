@@ -6,7 +6,7 @@ import { Graph, Model } from "./App";
 import { Failure } from "./RequestState";
 import Comparison from "./Comparison";
 import { FeedbackPanel, useFeedback } from "./Feedback";
-import type { Runner } from "./Runs";
+import { VersionMetrics, type Runner } from "./Runs";
 import "./versions.css";
 
 type Version = {
@@ -17,6 +17,7 @@ type Version = {
   createdAt: string;
 };
 type Preview = {
+  runId: string;
   modelVersionId: string;
   model: Model;
   turtle: string;
@@ -546,6 +547,9 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
         )}
       </div>
       <Failure error={history.error || preview.error || adopt.error} />
+      {preview.data?.runId && (
+        <VersionMetrics path={path} runId={preview.data.runId} />
+      )}
       {chosen?.needsReview && (
         <Alert type="warning" message="建模输入已变化，请复查此版本。" />
       )}

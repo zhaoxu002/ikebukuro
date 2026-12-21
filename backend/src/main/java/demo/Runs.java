@@ -121,6 +121,10 @@ class Runs {
     public ObjectNode get(@PathVariable String ontologyId,@PathVariable String runId) {
         return db.query("""
             select r.id,r.task,r.status,r.findings,r.created_at,r.questions,m.id mid,r.base_version_id,
+               r.snapshot->>'modelName' model_name,r.usage_json,
+               case when r.status in ('SUCCEEDED','FAILED') then
+                   greatest(0,round(extract(epoch from (r.updated_at-r.created_at))*1000))::bigint
+               end duration_ms,
                r.snapshot->'request'->'feedback' feedback_refs,
                (r.snapshot->>'goal'=o.goal and
                 r.snapshot->'workspace'->'sourceVersionIds'=o.workspace->'sourceVersionIds' and
@@ -132,6 +136,18 @@ class Runs {
                 var run=JsonNodeFactory.instance.objectNode().put("runId",rs.getString("id"))
                     .put("task",rs.getString("task")).put("status",rs.getString("status"))
                     .put("createdAt",rs.getTimestamp("created_at").toInstant().toString());
+                if (rs.getString("model_name")!=null) run.put("modelName",rs.getString("model_name"));
+                if (rs.getObject("duration_ms")!=null) run.put("durationMs",rs.getLong("duration_ms"));
+                if (rs.getString("usage_json")!=null) {
+                    var raw=parseJson(rs.getString("usage_json"));
+                    var usage=JsonNodeFactory.instance.objectNode();
+                    for (var field:List.of("prompt","completion","total")) {
+                        var count=raw.path(field+"_tokens");
+                        if (count.isIntegralNumber() && count.canConvertToLong() && count.longValue()>=0)
+                            usage.set(field+"Tokens",count);
+                    }
+                    if (!usage.isEmpty()) run.set("usage",usage);
+                }
                 run.set("findings",parseJson(rs.getString("findings")));
                 if (rs.getString("base_version_id")!=null) {
                     run.put("baseVersionId",rs.getString("base_version_id"));

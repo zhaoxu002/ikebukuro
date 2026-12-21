@@ -14,6 +14,10 @@ type Question = {
   evidenceIds: string[];
 };
 type Run = {
+  createdAt?: string;
+  modelName?: string;
+  durationMs?: number;
+  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
   runId: string;
   task: Task | "REVISE";
   status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
@@ -172,6 +176,80 @@ export function useRunner(path: string, o?: Ontology) {
   };
 }
 
+export function RunMetrics({ run }: { run: Run }) {
+  if (active(run) || !run.modelName) return null;
+  const usage = run.usage;
+  return (
+    <p className="run-metrics">
+      任务 #{run.runId} · {run.modelName} · 总耗时（含排队）
+      {run.durationMs == null ? "未知" : run.durationMs + " ms"} ·{" "}
+      {usage
+        ? `Token 输入 ${usage.promptTokens ?? "—"} / 输出 ${usage.completionTokens ?? "—"} / 合计 ${usage.totalTokens ?? "—"}`
+        : "供应商未返回用量"}
+    </p>
+  );
+}
+
+type ReviewNote = {
+  status: string;
+  feedbackId: string;
+  target: string;
+  text: string;
+};
+
+export function VersionMetrics({ path, runId }: { path: string; runId: string }) {
+  const record = useRead<Run>(path + "/runs/" + runId);
+  const exportReview = useMutation({
+    mutationFn: async (run: Run) => {
+      const version = path + "/model-versions/" + run.modelVersionId;
+      const notes = await api<ReviewNote[]>(version + "/feedback");
+      const comparison = run.baseVersionId
+        ? await api(version + "/diff?fromVersionId=" + run.baseVersionId)
+        : undefined;
+      const review = {
+        exportedAt: new Date().toISOString(),
+        ontologyId: path.slice(1),
+        modelVersionId: run.modelVersionId,
+        runId: run.runId,
+        task: run.task,
+        createdAt: run.createdAt,
+        modelName: run.modelName,
+        durationMs: run.durationMs,
+        usage: run.usage,
+        findings: run.findings.map(({ code, path }) => ({ code, path })),
+        comparison,
+        feedback: notes.filter((n) => n.status !== "WITHDRAWN"),
+      };
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify(review, null, 2)], { type: "application/json" }),
+      );
+      a.download = "review-" + run.modelVersionId + ".json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    },
+  });
+  if (record.error) return <Failure error={record.error} />;
+  const run = record.data;
+  if (!run) return null;
+  return (
+    <>
+      <div className="review-bar">
+        <RunMetrics run={run} />
+        <Button
+          size="small"
+          loading={exportReview.isPending}
+          onClick={() => exportReview.mutate(run)}
+        >
+          下载复核记录
+        </Button>
+        <small>含本版已保存的意见原文和本轮修订依据，分享前请检查。</small>
+      </div>
+      <Failure error={exportReview.error} />
+    </>
+  );
+}
+
 export function RunControls({
   runner,
   ontology,
@@ -213,6 +291,7 @@ export function RunControls({
           </Button>
         </div>
       </div>
+      {run && !run.modelVersionId && <RunMetrics run={run} />}
       {ontology.activeRunId && (
         <Alert
           type="info"

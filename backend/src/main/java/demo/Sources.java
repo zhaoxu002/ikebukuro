@@ -175,7 +175,7 @@ class Sources {
                 (source_id, version_no, raw_content, content_hash, parsed_content, parse_status, parser_version)
             VALUES (?, ?, ?, ?, ?::jsonb, ?, ?) RETURNING id
             """, Long.class, sid, number, text, hash(encoded), parsed.toString(), status,
-            sql ? "pg-ddl-1" : "markdown-1");
+            sql ? "pg-ddl-2" : "markdown-1");
         db.update("UPDATE knowledge_source SET current_version_id=?, updated_at=clock_timestamp() WHERE id=?", vid, sid);
         touch(oid);
         return current(oid, sid, false);

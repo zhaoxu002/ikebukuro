@@ -292,6 +292,8 @@ def run(server):
                         ("unknown", "INVALID_EVIDENCE"), ("503", "MODEL_UPSTREAM"),
                         ("429", "MODEL_RATE_LIMITED")]:
         failed = execute(generate, mode, error)
+        assert failed["modelName"] == "test-model" and failed["durationMs"] >= 0
+        assert ("usage" in failed) == (mode not in ("503", "429"))
         assert api(models) == versions and api(v1) == preview
     retried = execute(generate)
     assert retried["runId"] != failed["runId"] and len(api(models)) == 3
