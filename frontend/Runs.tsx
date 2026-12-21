@@ -18,6 +18,8 @@ type Run = {
   task: Task | "REVISE";
   status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
   modelVersionId?: string;
+  baseVersionId?: string;
+  feedbackIds?: string[];
   result?: { questions: Question[] };
   findings: Finding[];
   clarificationMatches?: boolean;
@@ -30,7 +32,14 @@ type Budget = {
   fits: boolean;
   findings: Finding[];
 };
-type Request = { task: Task; revision: number };
+export type RevisionRequest = {
+  task: "REVISE";
+  revision: number;
+  baseVersionId: string;
+  feedback: { feedbackId: string; revision: number }[];
+};
+type Request = { task: Task; revision: number } | RevisionRequest;
+export type Runner = ReturnType<typeof useRunner>;
 
 function notes(findings: Finding[]) {
   return findings
@@ -43,7 +52,18 @@ function active(run: Run) {
 }
 
 function pendingKey(path: string, request: Request) {
-  return ["pendingRun", path, request.task, request.revision].join(":");
+  return [
+    "pendingRun",
+    path,
+    request.task,
+    request.revision,
+    ...(request.task === "REVISE"
+      ? [
+          request.baseVersionId,
+          ...request.feedback.map((f) => f.feedbackId + "." + f.revision),
+        ]
+      : []),
+  ].join(":");
 }
 
 // A lost POST response must use the same key on resubmission. Never store user content.
@@ -66,13 +86,27 @@ export function useRunner(path: string, o?: Ontology) {
       request,
       budget: await api<Budget>(path + "/context-estimates", "POST", request),
     }),
-    onSuccess: setPlan,
+    onSuccess: (value) => setPlan(value),
+    onSettled: (_value, _error, request) => {
+      if (request.task === "REVISE") {
+        requestAnimationFrame(() =>
+          document.querySelector(".run-controls")?.scrollIntoView?.(),
+        );
+      }
+    },
   });
   const submit = useMutation({
     mutationFn: (request: Request) => submitRun(path, request),
-    onSuccess: (r) => {
+    onSuccess: (r, request) => {
       setPlan(undefined);
       startedHere.current = true;
+      if (request.task === "REVISE") {
+        void client.invalidateQueries({
+          queryKey: [
+            path + "/model-versions/" + request.baseVersionId + "/feedback",
+          ],
+        });
+      }
       client.setQueryData<Ontology>(
         [path],
         (old) => old && { ...old, activeRunId: r.runId, lastRunId: r.runId },
@@ -92,11 +126,20 @@ export function useRunner(path: string, o?: Ontology) {
     if (!terminal || !run) return;
     if (
       run.modelVersionId &&
-      (startedHere.current || !location.pathname.includes("/versions/"))
+      (startedHere.current ||
+        !location.pathname.includes("/versions/") ||
+        location.pathname.endsWith("/versions/" + run.baseVersionId))
     ) {
       location.assign("/ontologies" + path + "/versions/" + run.modelVersionId);
     } else {
       startedHere.current = false;
+      if (run.baseVersionId) {
+        void client.invalidateQueries({
+          queryKey: [
+            path + "/model-versions/" + run.baseVersionId + "/feedback",
+          ],
+        });
+      }
       void client.invalidateQueries({ queryKey: [path] });
     }
   }, [terminal, run, path, client]);
@@ -114,6 +157,11 @@ export function useRunner(path: string, o?: Ontology) {
   }
   return {
     prepare,
+    revise(request: RevisionRequest, retryFailed = false) {
+      reset();
+      if (retryFailed) sessionStorage.removeItem(pendingKey(path, request));
+      estimate.mutate(request);
+    },
     reset,
     plan: plan?.request.revision === o?.revision ? plan : undefined,
     estimate,
@@ -188,6 +236,18 @@ export function RunControls({
               <Button disabled={locked} onClick={() => prepare(retry, true)}>
                 重试
               </Button>
+            ) : retry === "REVISE" && run.baseVersionId ? (
+              <a
+                href={
+                  "/ontologies/" +
+                  ontology.ontologyId +
+                  "/versions/" +
+                  run.baseVersionId +
+                  "#feedback"
+                }
+              >
+                返回起点 #{run.baseVersionId} 重试
+              </a>
             ) : undefined
           }
         />
@@ -198,8 +258,16 @@ export function RunControls({
       {plan && budget && !dirty && (
         <div className="budget">
           <b>
-            {plan.request.task === "CLARIFY" ? "分析疑问" : "生成初稿"} ·{" "}
-            {budget.fits ? "预计用量" : "超过预算，请减少输入"}
+            {plan.request.task === "REVISE"
+              ? "修订版本 #" +
+                plan.request.baseVersionId +
+                " · 已选 " +
+                plan.request.feedback.length +
+                " 条意见"
+              : plan.request.task === "CLARIFY"
+                ? "分析疑问"
+                : "生成初稿"}{" "}
+            · {budget.fits ? "预计用量" : "超过预算，请减少输入"}
           </b>
           <p>
             输入 {budget.inputTokens} ＋ 预留输出 {budget.reservedOutput} /
@@ -208,7 +276,12 @@ export function RunControls({
           </p>
           <p>
             确认后将向模型服务发送建模目标和所选资料片段
-            {plan.request.task === "GENERATE" ? "，包括已明确回答的内容" : ""}。请先确认资料可外发。
+            {plan.request.task === "REVISE"
+              ? "、已明确回答的内容、起点模型及所选意见"
+              : plan.request.task === "GENERATE"
+                ? "，包括已明确回答的内容"
+                : ""}
+            。请先确认资料可外发。
           </p>
           {budget.findings.length > 0 && <p>{notes(budget.findings)}</p>}
           <Button

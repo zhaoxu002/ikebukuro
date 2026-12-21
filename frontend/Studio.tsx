@@ -236,7 +236,12 @@ function Editor({ path }: { path: string }) {
       ));
   const review =
     o.latestVersionId || location.pathname.includes("/versions/") ? (
-      <Versions path={path} ontology={o} disabled={disabled || !!draft} />
+      <Versions
+        path={path}
+        ontology={o}
+        disabled={disabled || !!draft}
+        runner={runner}
+      />
     ) : null;
   const questions = (
     <Answers

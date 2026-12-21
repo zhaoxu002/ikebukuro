@@ -19,14 +19,19 @@ class RunWorker {
     private final DeepSeek client;
     private final Versions versions;
     private final ObjectMapper json;
+    private final Diffs diffs;
+    private final Feedback feedback;
     private volatile Long active;
 
-    RunWorker(JdbcTemplate db,TransactionTemplate tx,DeepSeek client,Versions versions,ObjectMapper json) {
+    RunWorker(JdbcTemplate db,TransactionTemplate tx,DeepSeek client,Versions versions,ObjectMapper json,
+              Diffs diffs,Feedback feedback) {
         this.db=db;
         this.tx=tx;
         this.client=client;
         this.versions=versions;
         this.json=json;
+        this.diffs=diffs;
+        this.feedback=feedback;
     }
 
     private record Job(long oid,long rid,String task,JsonNode snapshot) {}
@@ -35,7 +40,7 @@ class RunWorker {
     void poll() {
         Job job=tx.execute(status->db.query("""
             with next as (
-                select id from generation_run where status='QUEUED' and task in ('CLARIFY','GENERATE')
+                select id from generation_run where status='QUEUED'
                 order by created_at,id limit 1 for update skip locked
             )
             update generation_run r set status='RUNNING',updated_at=clock_timestamp()
@@ -60,7 +65,6 @@ class RunWorker {
         var lost=db.query("""
             select ontology_id,id,task from generation_run
             where status='RUNNING' and updated_at<now()-interval '300 seconds'
-              and task in ('CLARIFY','GENERATE')
             """,(rs,i)->new Job(rs.getLong(1),rs.getLong(2),rs.getString(3),null));
         for (var job:lost)
             finish(job,null,null,null,new Finding("ERROR","WORKER_LOST","","任务心跳中断，请检查后重新提交"));
@@ -89,6 +93,12 @@ class RunWorker {
                 refs.fieldNames().forEachRemaining(id->fragments.addObject().put("id",id));
                 var warnings=new Validation().check(content,context);
                 var model=Codec.roundTrip(content,warnings,job.snapshot().required("namespace").asText());
+                if (job.task().equals("REVISE") && diffs.unchanged(job.oid(),
+                        id(job.snapshot().at("/request/baseVersionId").asText()),job.snapshot(),model.model())) {
+                    var notes=new ArrayList<>(model.findings());
+                    notes.add(new Finding("WARNING","NO_CHANGE","","本轮模型和依据均未变化，请复核"));
+                    model=new Preview(model.model(),model.turtle(),notes);
+                }
                 finish(job,null,model,usage,null);
             }
             return;
@@ -143,6 +153,7 @@ class RunWorker {
                 versions.save(job.oid(),job.rid(),model);
                 findings.addAll((ArrayNode)json.valueToTree(model.findings()));
             }
+            if (job.task().equals("REVISE")) feedback.finish(job.oid(),job.rid(),error==null);
             if (error!=null) findings.add((JsonNode)json.valueToTree(error));
             db.update("""
                 update generation_run set status=?,questions=?::jsonb,findings=?::jsonb,

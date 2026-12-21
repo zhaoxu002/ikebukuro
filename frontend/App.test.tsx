@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { test, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import App, { elements } from "./App";
 import draft from "../fixtures/draft.json";
 import context from "../fixtures/context.json";
@@ -36,7 +36,9 @@ test("business nodes, evidence and last successful export on failure", async () 
   );
   render(<App />);
   await screen.findByText(context.goal);
-  fireEvent.click(screen.getByText("生成样例草稿"));
+  const generate = screen.getByRole("button", { name: "生成样例草稿" });
+  await waitFor(() => expect(generate.classList.contains("ant-btn-loading")).toBe(false));
+  fireEvent.click(generate);
   await screen.findByText(/预计交付日期 · date/);
   fireEvent.click(screen.getByText("所属供应商"));
   for (const f of context.fragments.slice(1))

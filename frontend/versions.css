@@ -113,3 +113,31 @@
     height: 330px;
   }
 }
+.versions .feedback-panel {
+  border-top: 1px solid #dce5e9;
+  margin-top: 22px;
+  padding-top: 14px;
+}
+.versions .feedback-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 14px 8px;
+  border-bottom: 1px solid #e2e8ee;
+}
+.versions .feedback-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+.versions aside .feedback-note {
+  color: #37635c;
+  padding: 8px;
+  background: #f0f9f7;
+}
+@media (max-width: 660px) {
+  .versions .feedback-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

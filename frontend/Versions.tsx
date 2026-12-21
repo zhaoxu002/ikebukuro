@@ -1,12 +1,16 @@
 import React, { useState, useMemo } from "react";
-import { Alert, Button, Input, Spin, Tag } from "antd";
+import { Alert, Button, Checkbox, Input, Spin, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, useRead, Ontology, Fragment } from "./api";
 import { Graph, Model } from "./App";
 import { Failure } from "./RequestState";
+import Comparison from "./Comparison";
+import { FeedbackPanel, useFeedback } from "./Feedback";
+import type { Runner } from "./Runs";
 import "./versions.css";
 
 type Version = {
+  baseVersionId?: string;
   modelVersionId: string;
   adopted: boolean;
   needsReview: boolean;
@@ -32,7 +36,12 @@ type Row = Model["concepts"][number] & {
   refs: string[];
   detail?: string;
 };
-type Props = { path: string; ontology: Ontology; disabled: boolean };
+type Props = {
+  path: string;
+  ontology: Ontology;
+  disabled: boolean;
+  runner?: Runner;
+};
 
 function download({ modelVersionId, turtle }: Preview) {
   const a = document.createElement("a");
@@ -189,7 +198,21 @@ function Hierarchy({
   return <div className="review-scroll">{result}</div>;
 }
 
-function Review({ preview, base }: { preview: Preview; base: string }) {
+function Review({
+  preview,
+  base,
+  runner,
+  disabled,
+  revision,
+  needsReview,
+}: {
+  preview: Preview;
+  base: string;
+  runner?: Runner;
+  disabled: boolean;
+  revision: number;
+  needsReview: boolean;
+}) {
   const { model, turtle, findings } = preview;
   const rows = useMemo(() => rowsFor(model), [model]);
   const [key, select] = useState(rows[0].key);
@@ -199,11 +222,20 @@ function Review({ preview, base }: { preview: Preview; base: string }) {
   const [relation, setRelation] = useState("");
   const [copy, setCopy] = useState("");
   const item = rows.find((x) => x.key === key)!;
-  const matches = rows.filter((x) =>
-    [x.key, x.label, ...x.evidenceIds]
-      .join(" ")
-      .toLowerCase()
-      .includes(search.trim().toLowerCase()),
+  const feedback = useFeedback(base, runner);
+  const [onlyFeedback, filter] = useState(false);
+  const address = (row: Row) => (row.kind === "继承" ? "I/" : "K/") + row.key;
+  const labels = new Map(rows.map((row) => [address(row), row.label]));
+  const related = feedback.entries.filter((f) => f.target === address(item));
+  const matches = rows.filter(
+    (x) =>
+      (view !== "元素表" ||
+        !onlyFeedback ||
+        feedback.targets.has(address(x))) &&
+      [x.key, x.label, ...x.evidenceIds]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
   );
   const focus = local ? item.refs : undefined;
   const visible = useMemo(() => {
@@ -337,6 +369,12 @@ function Review({ preview, base }: { preview: Preview; base: string }) {
           )}
           {view === "元素表" && (
             <div className="review-scroll">
+              <Checkbox
+                checked={onlyFeedback}
+                onChange={(e) => filter(e.target.checked)}
+              >
+                只看有意见的元素
+              </Checkbox>
               <table>
                 <thead>
                   <tr>
@@ -400,14 +438,36 @@ function Review({ preview, base }: { preview: Preview; base: string }) {
           {item.evidenceIds.map((id) => (
             <Citation key={id} base={base} id={id} />
           ))}
-          <Button disabled>提意见（后续开放）</Button>
+          <Button
+            disabled={disabled || feedback.busy}
+            onClick={() => feedback.open(address(item))}
+          >
+            提意见
+          </Button>
+          {related.map((f) => (
+            <p className="feedback-note" key={f.feedbackId}>
+              {f.text}
+            </p>
+          ))}
         </aside>
       </div>
+      {runner && (
+        <FeedbackPanel
+          feedback={feedback}
+          labels={labels}
+          disabled={disabled}
+          runner={runner}
+          id={preview.modelVersionId}
+          revision={revision}
+          needsReview={needsReview}
+          locate={(target) => locate(target.slice(2))}
+        />
+      )}
     </>
   );
 }
 
-export default function Versions({ path, ontology, disabled }: Props) {
+export default function Versions({ path, ontology, disabled, runner }: Props) {
   const client = useQueryClient();
   const { adoptedVersionId, latestVersionId, revision } = ontology;
   const id =
@@ -489,8 +549,24 @@ export default function Versions({ path, ontology, disabled }: Props) {
       {chosen?.needsReview && (
         <Alert type="warning" message="建模输入已变化，请复查此版本。" />
       )}
+      <Comparison
+        key={"diff-" + base}
+        path={path}
+        id={id}
+        versions={history.data || []}
+      />
       {preview.isLoading && <Spin />}
-      {preview.data && <Review key={base} base={base} preview={preview.data} />}
+      {preview.data && (
+        <Review
+          key={base}
+          base={base}
+          preview={preview.data}
+          runner={runner}
+          disabled={disabled}
+          revision={revision}
+          needsReview={!!chosen?.needsReview}
+        />
+      )}
     </section>
   );
 }

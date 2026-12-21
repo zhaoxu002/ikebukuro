@@ -37,7 +37,7 @@ class InputsTest {
 
     private ObjectNode snapshot(String task,int limit,int out) throws Exception {
         var req=(ObjectNode)parseJson("{\"task\":\""+task+"\",\"revision\":2}");
-        return new Inputs(new Database(),"test",limit,out).snapshot(1,req);
+        return new Inputs(new Database(),null,null,"test",limit,out).snapshot(1,req,false);
     }
 
     private JsonNode user(ObjectNode snap) {

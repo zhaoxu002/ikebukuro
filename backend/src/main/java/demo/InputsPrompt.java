@@ -14,7 +14,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** Compile the two immutable system messages once, from packaged project resources. */
+/** Compile the immutable system messages once, from packaged project resources. */
 final class InputsPrompt {
     private final Map<String,String> messages;
 
@@ -25,7 +25,8 @@ final class InputsPrompt {
         String common=read("prompts/common.md");
         messages=Map.of(
             "CLARIFY", compile(common, "clarify", models,"Questions","questions"),
-            "GENERATE", compile(common, "generate", models,"ModelDraft","draft"));
+            "GENERATE", compile(common, "generate", models,"ModelDraft","draft"),
+            "REVISE", compile(common+"\n"+read("prompts/generate.md"), "revise", models,"ModelDraft","draft"));
     }
 
     private static String read(String path) throws IOException {

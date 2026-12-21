@@ -1,6 +1,7 @@
 package demo;
 
 import static demo.Store.*;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -20,21 +21,48 @@ class Runs {
     private final Store store;
     private final Inputs inputs;
     private final DeepSeek client;
+    private final Feedback feedback;
 
-    Runs(JdbcTemplate db, Store store, Inputs inputs, DeepSeek client) {
+    Runs(JdbcTemplate db, Store store, Inputs inputs, DeepSeek client, Feedback feedback) {
         this.db=db;
         this.store=store;
         this.inputs=inputs;
         this.client=client;
+        this.feedback=feedback;
     }
 
-    private static ObjectNode request(byte[] data) {
-        var n=body(data,"revision","task");
-        if (!Set.of("CLARIFY","GENERATE").contains(n.path("task").asText())) throw invalid("/task");
+    private static int revision(JsonNode n,String path) {
         var rev=n.path("revision");
-        if (!rev.isIntegralNumber() || !rev.canConvertToInt() || rev.intValue()<1) throw invalid("/revision");
-        // Both supported requests have exactly these two scalar fields, in lexical order.
-        return JsonNodeFactory.instance.objectNode().put("revision",rev.intValue()).put("task",n.get("task").asText());
+        if (!rev.isIntegralNumber() || !rev.canConvertToInt() || rev.intValue()<1) throw invalid(path+"/revision");
+        return rev.intValue();
+    }
+
+    private static String reference(JsonNode n,String field,String path) {
+        var value=n.path(field);
+        if (!value.isTextual()) throw invalid(path+"/"+field);
+        try { id(value.textValue()); }
+        catch (Problem e) { throw invalid(path+"/"+field); }
+        return value.textValue();
+    }
+
+    // Construct canonical objects in lexical key order. Array order is part of the request.
+    static ObjectNode request(byte[] data) {
+        var n=body(data,"revision","task","baseVersionId","feedback");
+        String task=n.path("task").asText();
+        if (!Set.of("CLARIFY","GENERATE","REVISE").contains(task)) throw invalid("/task");
+        var result=JsonNodeFactory.instance.objectNode();
+        if (task.equals("REVISE")) {
+            result.put("baseVersionId",reference(n,"baseVersionId",""));
+            if (!n.path("feedback").isArray()) throw invalid("/feedback");
+            var selected=result.putArray("feedback");
+            for (var item:n.get("feedback")) {
+                String path="/feedback/"+selected.size();
+                fields(item,path,"feedbackId","revision");
+                selected.addObject().put("feedbackId",reference(item,"feedbackId",path))
+                    .put("revision",revision(item,path));
+            }
+        } else fields(n,"","revision","task");
+        return result.put("revision",revision(n,"")).put("task",task);
     }
 
     static String hash(ObjectNode request) {
@@ -44,15 +72,15 @@ class Runs {
         } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
 
-    private ObjectNode prepare(long oid,ObjectNode request) {
+    private ObjectNode prepare(long oid,ObjectNode request,boolean submit) {
         store.lock(oid);
-        return inputs.snapshot(oid,request);
+        return inputs.snapshot(oid,request,submit);
     }
 
     @PostMapping("/context-estimates")
     @Transactional
     public ObjectNode estimate(@PathVariable String ontologyId,@RequestBody(required=false) byte[] data) {
-        return (ObjectNode)prepare(id(ontologyId),request(data)).get("budget");
+        return (ObjectNode)prepare(id(ontologyId),request(data),false).get("budget");
     }
 
     @PostMapping("/runs")
@@ -74,15 +102,17 @@ class Runs {
                 throw fail(409,"IDEMPOTENCY_CONFLICT","","该请求键已用于其他请求");
             return get(ontologyId,prior.getFirst().get("id").toString());
         }
-        ObjectNode snapshot=prepare(oid,req);
+        ObjectNode snapshot=prepare(oid,req,true);
         if (!snapshot.at("/budget/fits").asBoolean())
             throw fail(422,"CONTEXT_LIMIT_EXCEEDED","","本次输入超过上下文上限，请减少所选资料");
         client.check(snapshot);
+        Long base=req.has("baseVersionId") ? id(req.get("baseVersionId").asText()) : null;
         Long rid=db.queryForObject("""
-            insert into generation_run(ontology_id,task,request_key,request_hash,snapshot,findings)
-            values (?,?,?,?,?::jsonb,?::jsonb) returning id
+            insert into generation_run(ontology_id,task,request_key,request_hash,snapshot,findings,base_version_id)
+            values (?,?,?,?,?::jsonb,?::jsonb,?) returning id
             """,Long.class,oid,req.get("task").asText(),key,digest,snapshot.toString(),
-            snapshot.at("/budget/findings").toString());
+            snapshot.at("/budget/findings").toString(),base);
+        if (base!=null) feedback.bind(oid,rid,snapshot.required("feedback"));
         db.update("update ontology set updated_at=clock_timestamp() where id=?",oid);
         return get(ontologyId,rid.toString());
     }
@@ -90,7 +120,8 @@ class Runs {
     @GetMapping("/runs/{runId}")
     public ObjectNode get(@PathVariable String ontologyId,@PathVariable String runId) {
         return db.query("""
-            select r.id,r.task,r.status,r.findings,r.created_at,r.questions,m.id mid,
+            select r.id,r.task,r.status,r.findings,r.created_at,r.questions,m.id mid,r.base_version_id,
+               r.snapshot->'request'->'feedback' feedback_refs,
                (r.snapshot->>'goal'=o.goal and
                 r.snapshot->'workspace'->'sourceVersionIds'=o.workspace->'sourceVersionIds' and
                 r.snapshot->'workspace'->'allowPartial'=o.workspace->'allowPartial') matches
@@ -102,6 +133,11 @@ class Runs {
                     .put("task",rs.getString("task")).put("status",rs.getString("status"))
                     .put("createdAt",rs.getTimestamp("created_at").toInstant().toString());
                 run.set("findings",parseJson(rs.getString("findings")));
+                if (rs.getString("base_version_id")!=null) {
+                    run.put("baseVersionId",rs.getString("base_version_id"));
+                    var ids=run.putArray("feedbackIds");
+                    parseJson(rs.getString("feedback_refs")).forEach(f->ids.add(f.required("feedbackId").asText()));
+                }
                 if (rs.getString("questions")!=null) {
                     run.set("result",parseJson(rs.getString("questions")));
                     run.put("clarificationMatches",rs.getBoolean("matches"));

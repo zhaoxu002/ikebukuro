@@ -23,20 +23,25 @@ class Inputs {
     private final String model;
     private final int contextLimit, outputLimit;
 
-    Inputs(JdbcTemplate db, @Value("${DEEPSEEK_MODEL:deepseek-flash}") String model,
+    private final Feedback feedback;
+    private final Diffs diffs;
+
+    Inputs(JdbcTemplate db,Feedback feedback,Diffs diffs, @Value("${DEEPSEEK_MODEL:deepseek-flash}") String model,
            @Value("${DEEPSEEK_CONTEXT_LIMIT:131072}") int contextLimit,
            @Value("${DEEPSEEK_OUTPUT_LIMIT:24576}") int outputLimit) throws IOException {
         if (contextLimit<1 || outputLimit<1) throw new IllegalArgumentException("Invalid deployment token limits");
         this.db=db;
+        this.feedback=feedback;
+        this.diffs=diffs;
         this.prompt=new InputsPrompt();
         this.model=model;
         this.contextLimit=Math.min(131072,contextLimit);
         this.outputLimit=outputLimit;
     }
 
-    ObjectNode snapshot(long oid,ObjectNode request) {
+    ObjectNode snapshot(long oid,ObjectNode request,boolean submit) {
         String task=request.path("task").asText();
-        if (!Set.of("CLARIFY","GENERATE").contains(task)) throw invalid("/task");
+        if (!Set.of("CLARIFY","GENERATE","REVISE").contains(task)) throw invalid("/task");
         var rows=db.queryForList("""
             SELECT goal,namespace,revision,workspace FROM ontology WHERE id=? AND deleted_at IS NULL
             """,oid);
@@ -58,7 +63,7 @@ class Inputs {
         files(oid,ws,refs,input.putArray("fragments"));
         var answers=snap.putArray("answers");
         var sent=input.putArray("answers");
-        if (task.equals("GENERATE")) {
+        if (!task.equals("CLARIFY")) {
             answers(oid,goal,ws,answers);
             for (int i=0;i<answers.size();i++) {
                 String key="A"+(i+1);
@@ -67,9 +72,31 @@ class Inputs {
             }
         }
         int reserved=Math.min(task.equals("CLARIFY")?4096:24576,outputLimit);
+        var warnings=JsonNodeFactory.instance.arrayNode();
+        if (task.equals("REVISE")) {
+            long base=id(request.required("baseVersionId").asText());
+            var changed=db.queryForList("""
+                select (o.goal is distinct from r.snapshot->>'goal'
+                     or o.workspace is distinct from r.snapshot->'workspace')
+                from ontology o join model_version m on m.ontology_id=o.id
+                join generation_run r on r.id=m.run_id and r.ontology_id=o.id
+                where o.id=? and m.id=? and r.status='SUCCEEDED' and o.deleted_at is null
+                """,Boolean.class,oid,base);
+            if (changed.isEmpty()) throw missing();
+            var selected=feedback.select(oid,base,request.required("feedback"),submit);
+            if (selected.isEmpty() && !changed.getFirst())
+                throw fail(422,"NOTHING_TO_REVISE","/feedback","请选择意见或先修改建模输入");
+            snap.set("feedback",selected);
+            input.set("baseModel",diffs.remap(oid,base,snap,warnings));
+            var notes=input.putArray("feedback");
+            for (var note:selected)
+                notes.addObject().put("target",note.required("target").asText()).put("text",note.required("text").asText());
+        }
         var body=prompt.payload(model,task,reserved,input);
         snap.set("payload",body);
-        snap.set("budget",budget(body));
+        var estimate=budget(body);
+        ((ArrayNode)estimate.get("findings")).addAll(warnings);
+        snap.set("budget",estimate);
         return snap;
     }
 
