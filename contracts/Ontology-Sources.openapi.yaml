@@ -1575,6 +1575,9 @@ components:
           - FAILED
         modelVersionId:
           $ref: '#/components/schemas/Id'
+        clarificationMatches:
+          type: boolean
+          description: 成功澄清的目标、选材和部分解析选项是否仍与当前工作区一致
         result:
           $ref: '#/components/schemas/Questions'
         baseVersionId:

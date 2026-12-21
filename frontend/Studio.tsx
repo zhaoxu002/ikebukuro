@@ -19,7 +19,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, Ontology, Source, useRead, Workspace } from "./api";
 import Materials from "./Materials";
 
+import { Answers, RunControls, useRunner } from "./Runs";
+
 import { Failure, useGuard } from "./RequestState";
+
+const Versions = React.lazy(() => import("./Versions"));
+const Download = React.lazy(async () => ({
+  default: (await import("./Versions")).Download,
+}));
 
 type Fields = { name: string; goal: string };
 function Inputs({
@@ -121,6 +128,23 @@ function Catalog() {
             </h2>
             <p>{o.goal}</p>
             <div className="strip">
+              <Tag color={o.activeRunId ? "blue" : undefined}>
+                {o.activeRunId
+                  ? "任务运行中"
+                  : o.adoptedVersionId
+                    ? "已采用 #" + o.adoptedVersionId
+                    : o.latestVersionId
+                      ? "候选 #" + o.latestVersionId
+                      : "暂无模型"}
+              </Tag>
+              {(o.adoptedVersionId || o.latestVersionId) && (
+                <Download
+                  path={"/" + o.ontologyId}
+                  id={(o.adoptedVersionId || o.latestVersionId)!}
+                />
+              )}
+            </div>
+            <div className="strip">
               <small>
                 {o.sourceCount} 份资料　{o.conceptCount} 个概念　
                 {o.relationCount} 条关系
@@ -171,6 +195,7 @@ function Editor({ path }: { path: string }) {
   });
   useGuard(!!draft);
   const o = draft || record.data;
+  const runner = useRunner(path, record.data);
   if (!o || !sources.data)
     return record.error || sources.error ? (
       <Failure error={record.error || sources.error} />
@@ -179,6 +204,7 @@ function Editor({ path }: { path: string }) {
     );
   const change = (v: Partial<Fields> & { workspace?: Workspace }) => {
     save.reset();
+    runner.reset();
     setDraft({
       ...o,
       ...v,
@@ -193,7 +219,40 @@ function Editor({ path }: { path: string }) {
         : {}),
     });
   };
-  const disabled = save.isPending || !!o.activeRunId;
+  const disabled = save.isPending || !!o.activeRunId || runner.busy;
+  const basisChanged =
+    !!draft &&
+    (draft.goal !== record.data?.goal ||
+      draft.workspace.allowPartial !== record.data?.workspace.allowPartial ||
+      JSON.stringify(draft.workspace.sourceVersionIds) !==
+        JSON.stringify(record.data?.workspace.sourceVersionIds));
+  const modelFirst =
+    location.pathname.includes("/versions/") ||
+    (!!o.latestVersionId &&
+      !(
+        runner.run?.result &&
+        runner.run.clarificationMatches !== false &&
+        runner.run.runId !== record.data?.workspace.clarificationRunId
+      ));
+  const review =
+    o.latestVersionId || location.pathname.includes("/versions/") ? (
+      <Versions path={path} ontology={o} disabled={disabled || !!draft} />
+    ) : null;
+  const questions = (
+    <Answers
+      path={path}
+      ontology={o}
+      recent={runner.run}
+      disabled={disabled}
+      basisChanged={basisChanged}
+      edit={(workspace) => change({ workspace })}
+      save={(workspace) => {
+        runner.reset();
+        setDraft({ ...o, workspace });
+        save.mutate({ ...o, workspace });
+      }}
+    />
+  );
   return (
     <>
       <div className="strip">
@@ -213,9 +272,14 @@ function Editor({ path }: { path: string }) {
         </div>
       </div>
       <Failure error={save.error || record.error || sources.error} />
-      {o.activeRunId && (
-        <Alert type="info" message="任务运行中，工作区暂时只读" />
-      )}
+      <RunControls
+        runner={runner}
+        ontology={o}
+        dirty={!!draft}
+        disabled={disabled}
+      />
+      {modelFirst && review}
+      {questions}
       <div className="editor">
         <div className="sheet studio-form">
           <h2>建模设置</h2>
@@ -251,12 +315,15 @@ function Editor({ path }: { path: string }) {
           disabled={disabled}
         />
       </div>
+      {!modelFirst && review}
     </>
   );
 }
 
 export default function Studio() {
-  const match = location.pathname.match(/^\/ontologies\/(\d+)\/?$/);
+  const match = location.pathname.match(
+    /^\/ontologies\/(\d+)(?:\/versions\/\d+)?\/?$/,
+  );
   return (
     <div className="studio">
       <div className="brand">

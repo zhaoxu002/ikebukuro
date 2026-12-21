@@ -9,7 +9,7 @@ type Item = {
   evidenceIds: string[];
 };
 type Edge = { child: string; parent: string; evidenceIds: string[] };
-type Model = {
+export type Model = {
   concepts: Item[];
   relations: (Item & { source: string; target: string })[];
   dataProperties: (Item & { owner: string; dataType: string })[];
@@ -66,14 +66,17 @@ export function elements(m: Model) {
   ];
 }
 
-function Graph({
+export function Graph({
   model,
   select,
+  selected,
 }: {
+  selected?: string;
   model: Model;
   select: (id: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const instance = useRef<cytoscape.Core>();
   useEffect(() => {
     const cy = cytoscape({
       container: ref.current!,
@@ -122,6 +125,7 @@ function Graph({
         },
       ],
     });
+    instance.current = cy;
     cy.on("tap", "node,edge", (e) => select(e.target.id()));
     const resize = new ResizeObserver(() => {
       cy.resize();
@@ -133,6 +137,17 @@ function Graph({
       cy.destroy();
     };
   }, [model, select]);
+  useEffect(() => {
+    const cy = instance.current;
+    if (cy && selected) {
+      cy.elements().unselect();
+      const target = cy.getElementById(selected).select();
+      if (target.length && cy.zoom() < 0.55) {
+        cy.zoom(0.85);
+        cy.center(target);
+      }
+    }
+  }, [model, selected]);
   return <div className="graph" ref={ref} />;
 }
 

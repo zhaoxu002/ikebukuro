@@ -1,6 +1,19 @@
 # Ontology Model / v2.0
 
-当前实现到 P1。工作台支持在 PostgreSQL 保存本体、工作区、Markdown 和 SQL DDL 版本，按解析片段预览原文。无需模型密钥。首次构建需联网下载依赖。
+当前实现到 P2。可以直接生成本体，或先澄清问题再生成。支持在 PostgreSQL 保存工作区、资料版本、问答和候选模型，回查证据、采用历史版本和下载 TTL。首次构建需联网下载依赖。
+
+## 从 P1 升级
+
+沿用现有 PostgreSQL 库，无需重新建表。首次使用请先阅读下方本地启动步骤。
+
+1. 在 backend 目录将 [.env.example](backend/.env.example) 复制为 .env。已有 .env 时直接补充配置。
+2. 填入一行 `DEEPSEEK_API_KEY=你的密钥`，无需引号。也可用同名进程环境变量覆盖。不要把密钥放入 frontend、VITE_ 变量或 Git。
+3. 从 backend 目录执行 `./mvnw spring-boot:run -Dspring-boot.run.profiles=p2`，前端保持 `npm run dev`。修改配置后重启后端。p2 包含 p1，旧的 p1 启动方式仍可用。
+4. 保存工作区，选择「分析疑问」或「生成初稿」。确认预算后会把目标、解析后的选材和适用的已答内容发送给模型服务。请只使用获准外发的材料。生成结果默认是候选，确认采用前可以先查看证据。
+
+默认使用 https://api.deepseek.com 的 deepseek-flash。可在后端覆盖 DEEPSEEK_MODEL 和 DEEPSEEK_BASE_URL，地址不含 /chat/completions。除本地回环测试外仅支持 HTTPS。没有密钥仍可管理资料并估算预算，提交任务返回 MODEL_NOT_CONFIGURED。预算按字节保守估算，实际用量以供应商为准。
+
+## 工程目录
 
 | 路径 | 用途 |
 |---|---|
@@ -30,7 +43,7 @@ python tests/check.py
 psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f database/Ontology-Sources.sql -f tests/smoke.sql
 ```
 
-## P1 本地启动
+## P2 本地启动
 
 准备完整 JDK 21、Node.js 22、PostgreSQL 15+ 和一个由当前应用用户拥有的空库。以下 Bash 示例假设已有本地 PostgreSQL 用户 ikebukuro，可按实际环境替换用户名与地址。Windows 使用 mvnw.cmd。
 
@@ -43,7 +56,7 @@ export P1_DB_PASSWORD
 PGPASSWORD="$P1_DB_PASSWORD" psql -h 127.0.0.1 -U "$P1_DB_USER" -d ikebukuro -v ON_ERROR_STOP=1 -f database/Ontology-Sources.sql
 cd backend
 ./mvnw test
-./mvnw spring-boot:run -Dspring-boot.run.profiles=p1
+./mvnw spring-boot:run -Dspring-boot.run.profiles=p2
 ```
 
 可通过 P1_NAMESPACE_PREFIX 指定绝对 IRI 前缀，默认 https://example.org/ontology/ 。后端只监听本机，不自动修改表结构。另开终端启动前端。
@@ -56,7 +69,7 @@ npm run build
 npm run dev
 ```
 
-打开 http://localhost:5173/ontologies ，新建本体后导入资料，在预览中选择版本，再点「保存工作区」。替换只追加新版本，原选材保持不变。归档资料会隐藏全部版本并移除已保存的相关选择。归档本体后无法通过界面恢复。P1 尚未提供真实模型生成。
+打开 http://localhost:5173/ontologies ，新建本体后导入资料，在预览中选择版本，再点「保存工作区」。替换只追加新版本，原选材保持不变。归档资料会隐藏全部版本并移除已保存的相关选择。归档本体后无法通过界面恢复。
 
 ## P0 独立演示
 
@@ -86,4 +99,4 @@ curl -X POST http://127.0.0.1:8080/api/demo/generate
 curl -H 'Content-Type: application/json' --data-binary @fixtures/draft.json http://127.0.0.1:8080/api/demo/preview
 ```
 
-验收结果见 [P0](docs/P0.md) 和 [P1](docs/P1.md)。
+验收结果见 [P0](docs/P0.md)、[P1](docs/P1.md) 和 [P2](docs/P2.md)。

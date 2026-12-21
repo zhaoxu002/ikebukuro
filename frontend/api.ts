@@ -1,9 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 
+export type Decision = {
+  questionId: string;
+  state: "ANSWERED" | "SKIPPED" | "UNSURE";
+  text?: string;
+};
 export type Workspace = {
   sourceVersionIds: string[];
   allowPartial: boolean;
-  decisions: unknown[];
+  decisions: Decision[];
   clarificationRunId?: string;
 };
 export type Ontology = {
@@ -17,6 +22,9 @@ export type Ontology = {
   relationCount: number;
   updatedAt: string;
   activeRunId?: string;
+  lastRunId?: string;
+  adoptedVersionId?: string;
+  latestVersionId?: string;
 };
 export type Summary = {
   versionNo: number;
@@ -67,10 +75,14 @@ export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  requestKey?: string,
 ): Promise<T> {
   const response = await fetch("/api/v1/ontologies" + path, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : {},
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(requestKey ? { "Idempotency-Key": requestKey } : {}),
+    },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(60000),
   });

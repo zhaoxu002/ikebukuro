@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
+import { test, expect, vi, afterEach } from "vitest";
+import Studio from "./Studio";
+import { submitRun } from "./Runs";
+
+const ok = (data: unknown) => ({
+  ok: true,
+  status: 200,
+  json: async () => data,
+});
+const ontology = {
+  ontologyId: "7",
+  name: "采购",
+  goal: "梳理采购订单",
+  revision: 2,
+  workspace: { allowPartial: false, sourceVersionIds: [], decisions: [] },
+};
+const clarification = {
+  task: "CLARIFY",
+  runId: "9",
+  status: "SUCCEEDED",
+  findings: [],
+  result: {
+    questions: [
+      {
+        questionId: "Q1",
+        question: "需要供应商吗？",
+        reason: "范围不清晰",
+        options: ["需要"],
+        evidenceIds: ["G1"],
+      },
+    ],
+  },
+};
+function mount() {
+  history.replaceState(null, "", "/ontologies/7");
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Studio />
+    </QueryClientProvider>,
+  );
+}
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
+
+test("resend after a transport failure uses the same key, subsequent attempts use a fresh key", async () => {
+  const keys: string[] = [];
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    keys.push(new Headers(init.headers).get("Idempotency-Key")!);
+    if (keys.length === 1) throw Error("network");
+    return ok({ runId: "3", task: "GENERATE", status: "FAILED", findings: [] });
+  });
+  const send = () => submitRun("/7", { task: "GENERATE", revision: 2 });
+  await expect(send()).rejects.toThrow("network");
+  await send();
+  await send();
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toEqual(keys[0]);
+  expect(keys[2]).not.toEqual(keys[0]);
+});
+test("over-limit estimates block submission without creating a run", async () => {
+  const writes: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "POST") {
+      writes.push(url);
+      return ok({
+        fits: false,
+        inputTokens: 200,
+        reservedOutput: 20,
+        contextLimit: 150,
+        outputLimit: 30,
+        findings: [],
+      });
+    }
+    return ok(url.endsWith("/sources") ? [] : ontology);
+  });
+  mount();
+  fireEvent.click(await screen.findByText("生成初稿"));
+  const submit = await screen.findByText("确认提交");
+  expect(submit.closest("button")?.disabled).toBe(true);
+  expect(writes).toEqual(["/api/v1/ontologies/7/context-estimates"]);
+});
+test("completed clarification restores questions and saves explicit answers", async () => {
+  const writes: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      writes.push(body);
+      return ok({ ...ontology, ...body, revision: 3, lastRunId: "9" });
+    }
+    if (url.endsWith("/evidence/G1"))
+      return ok({ quote: "原始证据", kind: "GOAL" });
+    if (url.endsWith("/runs/9")) return ok(clarification);
+    return ok(url.endsWith("/sources") ? [] : { ...ontology, lastRunId: "9" });
+  });
+  mount();
+  fireEvent.click(await screen.findByText("查看依据 · G1"));
+  await screen.findByText("原始证据");
+  fireEvent.click(screen.getByText(/^需\s*要$/));
+  fireEvent.click(screen.getByText("保存回答"));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    revision: 2,
+    workspace: {
+      clarificationRunId: "9",
+      decisions: [{ questionId: "Q1", state: "ANSWERED", text: "需要" }],
+    },
+  });
+});

@@ -14,6 +14,8 @@
   <resources>
    <resource><directory>src/main/resources</directory></resource>
    <resource><directory>../fixtures</directory><targetPath>fixtures</targetPath><filtering>false</filtering></resource>
+   <resource><directory>../prompts</directory><targetPath>prompts</targetPath><filtering>false</filtering></resource>
+   <resource><directory>../contracts</directory><targetPath>contracts</targetPath><filtering>false</filtering></resource>
   </resources>
   <plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins>
  </build>

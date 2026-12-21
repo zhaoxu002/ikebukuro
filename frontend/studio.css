@@ -201,3 +201,49 @@ body {
     padding: 16px;
   }
 }
+.studio .run-controls,
+.studio .questions,
+.studio .editor {
+  margin: 20px 0;
+}
+.studio .run-controls .ant-alert {
+  margin: 16px 0 0;
+}
+.studio .run-controls .actions {
+  gap: 10px;
+  margin: 0;
+}
+.studio .budget,
+.studio .quote {
+  padding: 16px;
+  background: #f4f7fa;
+  border-radius: 8px;
+  margin: 12px 0;
+}
+.studio .quote {
+  white-space: pre-wrap;
+  max-height: 250px;
+  overflow: auto;
+}
+.studio .question {
+  padding: 18px 0;
+  border-top: 1px solid #e2e8ee;
+  margin-top: 14px;
+}
+.studio .question p,
+.studio .budget p {
+  color: #4f6172;
+  margin: 6px 0 12px;
+}
+.studio .choices {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.studio .choices button {
+  white-space: normal;
+  height: auto;
+  text-align: left;
+  padding: 6px 12px;
+}

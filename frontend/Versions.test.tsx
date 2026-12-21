@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import React from "react";
+import { test, expect, vi, afterEach } from "vitest";
+import {
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+  cleanup,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import Versions from "./Versions";
+import { Ontology } from "./api";
+import model from "../fixtures/draft.json";
+
+vi.mock("./App", () => ({
+  Graph: ({ selected }: { selected: string }) => (
+    <div data-testid="selected">{selected}</div>
+  ),
+}));
+const ontology: Ontology = {
+  ontologyId: "7",
+  revision: 3,
+  name: "采购",
+  goal: "梳理采购",
+  sourceCount: 0,
+  conceptCount: 3,
+  relationCount: 1,
+  updatedAt: "2026-12-17T10:00:00Z",
+  workspace: { sourceVersionIds: [], allowPartial: false, decisions: [] },
+  adoptedVersionId: "11",
+  latestVersionId: "13",
+};
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  history.replaceState(null, "", "/");
+});
+function show(path: string) {
+  history.replaceState(null, "", path);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const calls: { url: string; method: string; body?: string }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    calls.push({ url, method: init.method!, body: init.body as string });
+    const id = url.split("/").pop();
+    const json = async () => {
+      if (id === "model-versions")
+        return ["13", "12", "11"].map((modelVersionId) => ({
+          modelVersionId,
+          adopted: modelVersionId === "11",
+          createdAt: ontology.updatedAt,
+          needsReview: modelVersionId === "12",
+        }));
+      if (id === "adopt")
+        return { ...ontology, revision: 4, adoptedVersionId: "12" };
+      if (id === "S3") return { kind: "GOAL", quote: "目标原文" };
+      return { modelVersionId: id, model, turtle: "sample", findings: [] };
+    };
+    return { ok: true, status: 200, json };
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Versions ontology={ontology} path="/7" disabled={false} />
+    </QueryClientProvider>,
+  );
+  return { calls, client };
+}
+test("A09 adopts only the deep-linked version without opening any evidence and keeps TTL downloadable", async () => {
+  const { calls, client } = show("/ontologies/7/versions/12");
+  await screen.findByText(/建模输入已变化/);
+  await screen.findByText("下载 TTL");
+  fireEvent.click(screen.getByText("确认采用 #12"));
+  await waitFor(() =>
+    expect(client.getQueryData(["/7"])).toMatchObject({
+      adoptedVersionId: "12",
+      revision: 4,
+    }),
+  );
+  expect(calls.filter((x) => x.method === "POST")).toEqual([
+    {
+      method: "POST",
+      url: "/api/v1/ontologies/7/model-versions/12/adopt",
+      body: '{"revision":3}',
+    },
+  ]);
+  expect(calls.some((x) => x.url.includes("/evidence/"))).toBe(false);
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  vi.stubGlobal("URL", {
+    createObjectURL: () => "blob:ttl",
+    revokeObjectURL: () => {},
+  });
+  fireEvent.click(screen.getByText("下载 TTL"));
+  expect(click.mock.instances[0]).toHaveProperty("download", "ontology-12.ttl");
+});
+test("prefers the adopted model, links tree/table/graph selection and fetches evidence by version", async () => {
+  const { calls } = show("/ontologies/7");
+  await screen.findByText("层级树");
+  fireEvent.click(screen.getByText("层级树"));
+  fireEvent.click(screen.getByText("紧急采购订单"));
+  fireEvent.click(screen.getByText("元素表"));
+  expect(
+    screen
+      .getByText("UrgentPurchaseOrder")
+      .closest("tr")
+      ?.getAttribute("aria-selected"),
+  ).toBe("true");
+  fireEvent.click(screen.getByText("在图上定位"));
+  expect(screen.getByTestId("selected").textContent).toBe(
+    "UrgentPurchaseOrder",
+  );
+  fireEvent.click(screen.getByText("查看依据 · S3"));
+  await screen.findByText("目标原文");
+  expect(
+    calls.some((x) => x.url.endsWith("/model-versions/11/evidence/S3")),
+  ).toBe(true);
+});

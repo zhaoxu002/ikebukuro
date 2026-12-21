@@ -4,7 +4,7 @@ import { choose, decode, Summary } from "./api";
 test("replacing a selection retains order and clears stale answers", () => {
   const before = {
     sourceVersionIds: ["8", "2", "7"],
-    decisions: [{}],
+    decisions: [{ questionId: "Q1", state: "SKIPPED" as const }],
     clarificationRunId: "3",
     allowPartial: true,
   };

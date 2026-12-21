@@ -1,0 +1,397 @@
+import React, { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Input, Spin, Tag } from "antd";
+import { api, Decision, Ontology, useRead, Workspace } from "./api";
+import { Failure } from "./RequestState";
+
+type Task = "CLARIFY" | "GENERATE";
+type Finding = { code: string; path: string; message: string };
+type Question = {
+  questionId: string;
+  question: string;
+  reason: string;
+  options: string[];
+  evidenceIds: string[];
+};
+type Run = {
+  runId: string;
+  task: Task | "REVISE";
+  status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
+  modelVersionId?: string;
+  result?: { questions: Question[] };
+  findings: Finding[];
+  clarificationMatches?: boolean;
+};
+type Budget = {
+  inputTokens: number;
+  reservedOutput: number;
+  contextLimit: number;
+  outputLimit: number;
+  fits: boolean;
+  findings: Finding[];
+};
+type Request = { task: Task; revision: number };
+
+function notes(findings: Finding[]) {
+  return findings
+    .map((f) => [f.code, f.path, f.message].filter(Boolean).join(" · "))
+    .join("；");
+}
+
+function active(run: Run) {
+  return run.status === "QUEUED" || run.status === "RUNNING";
+}
+
+function pendingKey(path: string, request: Request) {
+  return ["pendingRun", path, request.task, request.revision].join(":");
+}
+
+// A lost POST response must use the same key on resubmission. Never store user content.
+export async function submitRun(path: string, request: Request) {
+  const storageKey = pendingKey(path, request);
+  const key = sessionStorage.getItem(storageKey) ?? crypto.randomUUID();
+  sessionStorage.setItem(storageKey, key);
+  const run = await api<Run>(path + "/runs", "POST", request, key);
+  sessionStorage.removeItem(storageKey);
+  return run;
+}
+
+export function useRunner(path: string, o?: Ontology) {
+  const client = useQueryClient();
+  const id = o?.activeRunId || o?.lastRunId;
+  const startedHere = useRef(false);
+  const [plan, setPlan] = useState<{ budget: Budget; request: Request }>();
+  const estimate = useMutation({
+    mutationFn: async (request: Request) => ({
+      request,
+      budget: await api<Budget>(path + "/context-estimates", "POST", request),
+    }),
+    onSuccess: setPlan,
+  });
+  const submit = useMutation({
+    mutationFn: (request: Request) => submitRun(path, request),
+    onSuccess: (r) => {
+      setPlan(undefined);
+      startedHere.current = true;
+      client.setQueryData<Ontology>(
+        [path],
+        (old) => old && { ...old, activeRunId: r.runId, lastRunId: r.runId },
+      );
+    },
+  });
+  const current = useQuery({
+    queryKey: [path + "/runs/" + id, o?.revision],
+    queryFn: () => api<Run>(path + "/runs/" + id),
+    enabled: !!id,
+    refetchInterval: (q) =>
+      q.state.data && !active(q.state.data) ? false : 2000,
+  });
+  const run = current.data;
+  const terminal = !!run && !active(run) && run.runId === o?.activeRunId;
+  useEffect(() => {
+    if (!terminal || !run) return;
+    if (
+      run.modelVersionId &&
+      (startedHere.current || !location.pathname.includes("/versions/"))
+    ) {
+      location.assign("/ontologies" + path + "/versions/" + run.modelVersionId);
+    } else {
+      startedHere.current = false;
+      void client.invalidateQueries({ queryKey: [path] });
+    }
+  }, [terminal, run, path, client]);
+  const reset = () => {
+    setPlan(undefined);
+    estimate.reset();
+    submit.reset();
+  };
+  function prepare(task: Task, retryFailed = false) {
+    if (!o) return;
+    reset();
+    const request = { task, revision: o.revision };
+    if (retryFailed) sessionStorage.removeItem(pendingKey(path, request));
+    estimate.mutate(request);
+  }
+  return {
+    prepare,
+    reset,
+    plan: plan?.request.revision === o?.revision ? plan : undefined,
+    estimate,
+    submit,
+    run,
+    error: current.error || estimate.error || submit.error,
+    busy: estimate.isPending || submit.isPending,
+  };
+}
+
+export function RunControls({
+  runner,
+  ontology,
+  dirty,
+  disabled,
+}: {
+  runner: ReturnType<typeof useRunner>;
+  ontology: Ontology;
+  dirty: boolean;
+  disabled: boolean;
+}) {
+  const { prepare, plan, submit, run, reset, error } = runner;
+  const budget = plan?.budget;
+  const locked = disabled || dirty;
+  const retry = run?.task;
+  return (
+    <div className="sheet run-controls">
+      <div className="strip">
+        <div>
+          <h2>构建本体</h2>
+          <small>
+            {dirty
+              ? "请先保存工作区。"
+              : ontology.activeRunId
+                ? "离开页面不会中断任务。"
+                : "可直接生成，或先分析需要澄清的问题。提交前可查看用量估算。"}
+          </small>
+        </div>
+        <div className="actions">
+          <Button disabled={locked} onClick={() => prepare("CLARIFY")}>
+            分析疑问
+          </Button>
+          <Button
+            disabled={locked}
+            type="primary"
+            onClick={() => prepare("GENERATE")}
+          >
+            {ontology.latestVersionId ? "重新生成初稿" : "生成初稿"}
+          </Button>
+        </div>
+      </div>
+      {ontology.activeRunId && (
+        <Alert
+          type="info"
+          icon={<Spin size="small" />}
+          showIcon
+          message={
+            "任务 #" +
+            ontology.activeRunId +
+            (run?.status === "QUEUED" ? " 排队中" : " 处理中") +
+            "，工作区暂时只读"
+          }
+        />
+      )}
+      {run?.status === "FAILED" && (
+        <Alert
+          type="error"
+          message={"任务 #" + run.runId + " 失败"}
+          description={notes(run.findings)}
+          action={
+            retry && retry !== "REVISE" ? (
+              <Button disabled={locked} onClick={() => prepare(retry, true)}>
+                重试
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
+      {run?.status === "SUCCEEDED" && run.findings.length > 0 && (
+        <Alert type="warning" message={notes(run.findings)} />
+      )}
+      {plan && budget && !dirty && (
+        <div className="budget">
+          <b>
+            {plan.request.task === "CLARIFY" ? "分析疑问" : "生成初稿"} ·{" "}
+            {budget.fits ? "预计用量" : "超过预算，请减少输入"}
+          </b>
+          <p>
+            输入 {budget.inputTokens} ＋ 预留输出 {budget.reservedOutput} /
+            上下文上限 {budget.contextLimit} tokens　·　输出上限{" "}
+            {budget.outputLimit}
+          </p>
+          <p>
+            确认后将向模型服务发送建模目标和所选资料片段
+            {plan.request.task === "GENERATE" ? "，包括已明确回答的内容" : ""}。请先确认资料可外发。
+          </p>
+          {budget.findings.length > 0 && <p>{notes(budget.findings)}</p>}
+          <Button
+            type="primary"
+            disabled={locked || !budget.fits}
+            loading={submit.isPending}
+            onClick={() => submit.mutate(plan.request)}
+          >
+            {submit.error ? "重新发送" : "确认提交"}
+          </Button>
+          <Button type="text" disabled={disabled} onClick={reset}>
+            取消
+          </Button>
+        </div>
+      )}
+      <Failure error={error} />
+    </div>
+  );
+}
+
+function Evidence({ path, id }: { path: string; id: string }) {
+  const [open, setOpen] = useState(false);
+  const result = useRead<{ quote: string; name?: string; kind: string }>(
+    path + "/evidence/" + encodeURIComponent(id),
+    open,
+  );
+  return (
+    <div>
+      <Button type="link" size="small" onClick={() => setOpen(!open)}>
+        {open ? "收起" : "查看"}依据 · {id}
+      </Button>
+      {open && (
+        <>
+          <Failure error={result.error} />
+          {result.isLoading && <Spin size="small" />}
+          {result.data && (
+            <div className="quote">
+              <b>{result.data.name || "建模目标"}</b>
+              <div>{result.data.quote}</div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+type AnswersProps = {
+  path: string;
+  ontology: Ontology;
+  recent?: Run;
+  disabled: boolean;
+  basisChanged: boolean;
+  edit: (w: Workspace) => void;
+  save: (w: Workspace) => void;
+};
+export function Answers({
+  path,
+  ontology,
+  recent,
+  disabled,
+  basisChanged,
+  edit,
+  save,
+}: AnswersProps) {
+  const w = ontology.workspace;
+  const saved = w.clarificationRunId;
+  const fresh =
+    recent?.result && recent.clarificationMatches !== false && !basisChanged
+      ? recent
+      : undefined;
+  const older = useRead<Run>(path + "/runs/" + saved, !!saved && !fresh);
+  const run = fresh || older.data;
+  if (!run?.result) return older.error ? <Failure error={older.error} /> : null;
+  const questions = run.result.questions;
+  if (!questions.length)
+    return (
+      <Alert type="success" message="没有需要澄清的问题，可直接生成初稿。" />
+    );
+  const answers = run.runId === saved ? w.decisions : [];
+  function updated(next: Decision[]): Workspace {
+    return { ...w, clarificationRunId: run!.runId, decisions: next };
+  }
+  const incomplete = answers.some(
+    (a) => a.state === "ANSWERED" && !a.text?.trim(),
+  );
+  return (
+    <div className="sheet questions">
+      <div className="strip">
+        <h2>澄清问题 · {questions.length}</h2>
+        <small>未填写的问题按跳过处理，仅明确回答会作为依据。</small>
+      </div>
+      {questions.map((q, i) => {
+        const a = answers.find((v) => v.questionId === q.questionId);
+        function decide(state: Decision["state"], text?: string) {
+          const next: Decision = { questionId: q.questionId, state };
+          if (state === "ANSWERED" && text?.trim()) next.text = text;
+          const rest = answers.filter((x) => x.questionId !== q.questionId);
+          edit(
+            updated(
+              state === "ANSWERED" && !next.text ? rest : [...rest, next],
+            ),
+          );
+        }
+        return (
+          <div className="question" key={q.questionId}>
+            <b>
+              {i + 1}. {q.question}
+            </b>
+            <p>{q.reason}</p>
+            {q.evidenceIds.map((id) => (
+              <Evidence
+                key={run.runId + ":" + id}
+                id={id}
+                path={path + "/runs/" + run.runId}
+              />
+            ))}
+            <div className="choices">
+              {q.options.map((x) => (
+                <Button
+                  disabled={disabled}
+                  key={x}
+                  type={a?.text === x ? "primary" : "default"}
+                  onClick={() => decide("ANSWERED", x)}
+                >
+                  {x}
+                </Button>
+              ))}
+              <Button
+                disabled={disabled}
+                type={a?.state === "UNSURE" ? "primary" : "default"}
+                onClick={() => decide("UNSURE")}
+              >
+                不确定
+              </Button>
+              <Button
+                disabled={disabled}
+                type={a?.state === "SKIPPED" ? "primary" : "default"}
+                onClick={() => decide("SKIPPED")}
+              >
+                跳过
+              </Button>
+            </div>
+            <Input.TextArea
+              aria-label={q.question}
+              autoSize={{ minRows: 2, maxRows: 8 }}
+              placeholder="或输入回答"
+              disabled={disabled}
+              value={a?.text || ""}
+              onChange={(e) => decide("ANSWERED", e.target.value)}
+            />
+          </div>
+        );
+      })}
+      <div className="choices">
+        <Button
+          type="primary"
+          disabled={disabled || incomplete}
+          onClick={() => save(updated(answers))}
+        >
+          保存回答
+        </Button>
+        <Button
+          disabled={disabled}
+          onClick={() =>
+            save(
+              updated(
+                questions.map((q) => ({
+                  questionId: q.questionId,
+                  state: "SKIPPED",
+                })),
+              ),
+            )
+          }
+        >
+          全部跳过
+        </Button>
+        {saved === run.runId && (
+          <Tag>
+            已回答 {answers.filter((a) => a.state === "ANSWERED").length} 项
+          </Tag>
+        )}
+      </div>
+    </div>
+  );
+}

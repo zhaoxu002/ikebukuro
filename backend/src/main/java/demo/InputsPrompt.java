@@ -1,0 +1,82 @@
+package demo;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.Map;
+import org.springframework.core.io.ClassPathResource;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+/** Compile the two immutable system messages once, from packaged project resources. */
+final class InputsPrompt {
+    private final Map<String,String> messages;
+
+    InputsPrompt() throws IOException {
+        var yaml=new Yaml(new SafeConstructor(new LoaderOptions()));
+        Object contract=yaml.load(read("contracts/Ontology-Sources.openapi.yaml"));
+        var models=new ObjectMapper().valueToTree(contract).at("/components/schemas");
+        String common=read("prompts/common.md");
+        messages=Map.of(
+            "CLARIFY", compile(common, "clarify", models,"Questions","questions"),
+            "GENERATE", compile(common, "generate", models,"ModelDraft","draft"));
+    }
+
+    private static String read(String path) throws IOException {
+        return new ClassPathResource(path).getContentAsString(UTF_8).strip();
+    }
+
+    private static String compile(String common,String task,JsonNode models,String name,String fixture)
+        throws IOException {
+        return String.join("\n",common,read("prompts/"+task+".md"),
+            "本次可引用的短 ID 只来自用户消息 goal、fragments（含 items）和 answers 的 id 字段。",
+            "输出 JSON Schema",schema(models,name).toString(),
+            "以下示例仅说明格式，示例中的证据 ID 不属于本次输入。",read("fixtures/"+fixture+".json"));
+    }
+
+    // Copy only reachable definitions. The visited set is the result's own $defs,
+    // so shared and recursive references stay local and cannot expand indefinitely.
+    static ObjectNode schema(JsonNode models,String root) {
+        ObjectNode result=JsonNodeFactory.instance.objectNode().put("$ref","#/$defs/"+root);
+        var defs=result.putObject("$defs");
+        var pending=new ArrayDeque<String>();
+        pending.add(root);
+        while (!pending.isEmpty()) {
+            String name=pending.remove();
+            if (defs.has(name)) continue;
+            JsonNode type=models.required(name).deepCopy();
+            defs.set(name,type);
+            rewrite(type,pending);
+        }
+        return result;
+    }
+
+    private static void rewrite(JsonNode node,ArrayDeque<String> pending) {
+        if (node.has("$ref")) {
+            String pointer=node.get("$ref").asText();
+            String base="#/components/schemas/";
+            if (!pointer.startsWith(base)) throw new IllegalStateException("Nonlocal schema reference");
+            String name=pointer.substring(base.length());
+            pending.add(name);
+            ((ObjectNode)node).put("$ref","#/$defs/"+name);
+        }
+        node.forEach(child->rewrite(child,pending));
+    }
+
+    ObjectNode payload(String model,String task,int output,ObjectNode input) {
+        ObjectNode body=JsonNodeFactory.instance.objectNode().put("model",model)
+            .put("stream",false).put("max_tokens",output);
+        body.putObject("thinking").put("type","disabled");
+        body.putObject("response_format").put("type","json_object");
+        var turns=body.putArray("messages");
+        turns.addObject().put("role","system").put("content",messages.get(task));
+        turns.addObject().put("role","user").put("content",input.toString());
+        return body;
+    }
+}

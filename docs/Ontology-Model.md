@@ -1,6 +1,6 @@
 # Ontology Model · 产品与工程基线 v2.0
 
-2026-12-18 · 单用户 MVP · 设计基线，实施进度见 [P1 验收](P1.md)
+2026-12-18 · 单用户 MVP · 设计基线，实施进度见 [P2 验收](P2.md)
 
 ## 0. 开工入口
 
@@ -275,12 +275,12 @@ flowchart TD
 
 ### 5.3 真实请求
 
-后端环境变量 DEEPSEEK_BASE_URL（默认 https://api.deepseek.com）、DEEPSEEK_MODEL、DEEPSEEK_API_KEY。模型名和密钥由部署提供，不写入仓库。仅向企业批准的端点发送允许外发的材料，禁止日志记录请求正文、原文、密钥和推理内容。P0 和自动化测试使用 FakeGenerator。真实模式缺少配置应明确报告 MODEL_NOT_CONFIGURED，禁止回退为演示成功。
+后端环境变量 DEEPSEEK_BASE_URL（默认 https://api.deepseek.com）、DEEPSEEK_MODEL、DEEPSEEK_API_KEY。模型名默认 deepseek-flash，部署时只需提供密钥。密钥由后端环境变量或本地 .env 加载，禁止提交。仅向企业批准的端点发送允许外发的材料，禁止日志记录请求正文、原文、密钥和推理内容。P0 使用 FakeGenerator，P2 集成测试连接本地模拟服务。真实模式缺少配置应明确报告 MODEL_NOT_CONFIGURED，禁止回退为演示成功。
 
 POST /chat/completions，Authorization 使用 Bearer 密钥。Content-Type 为 application/json。下面是发送前的模板，max_tokens 示例值按实际预算替换。
 
 ```json
-{"model":"<DEEPSEEK_MODEL>","stream":false,"response_format":{"type":"json_object"},"max_tokens":4096,"messages":[{"role":"system","content":"<公共约束、任务提示、展开后的 JSON Schema 和示例>"},{"role":"user","content":"<序列化后的输入 JSON>"}]}
+{"model":"<DEEPSEEK_MODEL>","stream":false,"thinking":{"type":"disabled"},"response_format":{"type":"json_object"},"max_tokens":4096,"messages":[{"role":"system","content":"<公共约束、任务提示、展开后的 JSON Schema 和示例>"},{"role":"user","content":"<序列化后的输入 JSON>"}]}
 ```
 
 依次拼接 prompts/common.md 与任务提示。CLARIFY 追加 clarify.md，GENERATE 追加 generate.md，REVISE 依次追加 generate.md 和 revise.md，附自包含 Schema（闭包包含引用定义，保留递归安全）与对应输出样例。用户消息只包含 goal、fragments、answers 及修订所需的 baseModel、feedback。短 ID 由服务端分配，反馈内容以 target、text 表达，不带数据库 ID。估算基于同一份最终请求。项目上下文上限默认 131072 token，与部署限额取小值。默认预留澄清 4096、建模 24576 输出 token，与部署输出上限取小值。输入计数含消息边界和安全余量，使用匹配 tokenizer，未配置时按 UTF-8 字节数加 1024 保守估算并发出 ESTIMATE_APPROXIMATE。不得截断材料。
