@@ -1,0 +1,472 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Empty,
+  Input,
+  Modal,
+  Popconfirm,
+  Select,
+  Spin,
+  Tag,
+} from "antd";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import {
+  api,
+  choose,
+  decode,
+  Fragment,
+  Source,
+  Span,
+  Summary,
+  useRead,
+  Version,
+  Workspace,
+} from "./api";
+import { Failure, useGuard } from "./RequestState";
+
+const labels = { SUCCESS: "解析成功", PARTIAL: "部分解析", FAILED: "解析失败" };
+const colors = { SUCCESS: "green", PARTIAL: "orange", FAILED: "red" };
+type Props = {
+  base: string;
+  sources: Source[];
+  workspace: Workspace;
+  edit: (w: Workspace) => void;
+  dirty: boolean;
+  disabled: boolean;
+};
+
+function ImportDialog({
+  path,
+  source,
+  close,
+  done,
+}: {
+  path: string;
+  source?: Source;
+  close: () => void;
+  done: (s: Source) => void;
+}) {
+  const [name, setName] = useState(source?.name || "");
+  const [type, setType] = useState(source?.type || "SQL");
+  const [content, setContent] = useState("");
+  const [problem, setProblem] = useState("");
+  const [reading, setReading] = useState(false);
+  const save = useMutation({
+    mutationFn: () =>
+      source
+        ? api<Source>(path + "/" + source.sourceId + "/versions", "POST", {
+            baseVersionId: source.current.versionId,
+            content,
+          })
+        : api<Source>(path, "POST", { name, type, content }),
+    onSuccess: done,
+  });
+  const busy = reading || save.isPending;
+  useGuard(!!content && !save.isSuccess);
+  async function file(f: File) {
+    setReading(true);
+    setProblem("");
+    try {
+      if (f.size > 5242883) throw Error("文件超过 5 MiB");
+      const value = decode(await f.arrayBuffer());
+      setContent(value);
+      if (!source) {
+        setName(f.name);
+        setType(/\.(md|markdown)$/i.test(f.name) ? "MARKDOWN" : "SQL");
+      }
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setReading(false);
+    }
+  }
+  return (
+    <Modal
+      open
+      width={680}
+      title={source ? "替换资料 · " + name : "导入资料"}
+      okText={source ? "新增版本" : "导入并解析"}
+      confirmLoading={save.isPending}
+      okButtonProps={{
+        disabled: busy || !!problem || !name.trim() || !content.trim(),
+      }}
+      onCancel={() => {
+        if (!busy) close();
+      }}
+      onOk={() => save.mutate()}
+    >
+      <div className="studio-form">
+        <label>
+          选择 UTF-8 文件，或直接粘贴原文（最多 5 MiB）
+          <input
+            type="file"
+            accept=".sql,.md,.markdown"
+            disabled={busy}
+            onChange={(e) => {
+              const selected = e.target.files?.[0];
+              if (selected) void file(selected);
+              e.target.value = "";
+            }}
+          />
+        </label>
+        <div className="strip">
+          <Input
+            placeholder="资料名称"
+            aria-label="资料名称"
+            maxLength={255}
+            value={name}
+            disabled={busy || !!source}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <Select
+            aria-label="资料类型"
+            value={type}
+            disabled={busy || !!source}
+            onChange={setType}
+            options={[
+              { label: "SQL DDL", value: "SQL" },
+              { label: "Markdown", value: "MARKDOWN" },
+            ]}
+          />
+        </div>
+        <Input.TextArea
+          aria-label="原文"
+          placeholder="粘贴原文"
+          rows={10}
+          value={content}
+          disabled={busy}
+          onChange={(e) => {
+            setProblem("");
+            setContent(e.target.value);
+          }}
+        />
+        {source && (
+          <small>
+            当前为 v{source.current.versionNo}，替换后可继续查看和使用历史版本。
+          </small>
+        )}
+        {problem && <Alert type="error" message={problem} />}
+        <Failure error={save.error} />
+      </div>
+    </Modal>
+  );
+}
+
+function describe(f: Fragment) {
+  if (f.titlePath) return f.titlePath.join(" / ") || "正文";
+  if (f.column)
+    return [
+      f.column,
+      f.sqlType,
+      f.nullable === undefined ? "" : f.nullable ? "可空" : "非空",
+      f.comment,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  if (f.constraintType)
+    return [
+      f.constraintType,
+      f.columns?.join(", "),
+      f.refTable && "→ " + f.refTable + " (" + f.refColumns?.join(", ") + ")",
+      f.expression,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  return f.kind === "TABLE" ? "表定义 " + (f.comment || "") : "DDL 原文";
+}
+function Preview({ version }: { version: Version }) {
+  const {
+    parsedContent: { fragments, issues },
+    rawContent,
+  } = version;
+  const [span, setSpan] = useState<Span | undefined>(fragments[0]?.span);
+  const target = useRef<HTMLElement>(null);
+  useEffect(() => {
+    target.current?.scrollIntoView?.({ block: "nearest" });
+  }, [span]);
+  const groups = new Map<string, Fragment[]>();
+  for (const f of fragments) {
+    const k = f.table ?? (f.kind === "SECTION" ? "文档章节" : "独立语句");
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(f);
+  }
+  return (
+    <>
+      <small>
+        {version.parserVersion}　·　{version.fragmentCount} 个片段　·　
+        {version.issueCount} 条提示
+      </small>
+      <div className="preview">
+        <div>
+          {issues.map((issue, i) => (
+            <button
+              type="button"
+              className="issue"
+              key={i}
+              disabled={!issue.span}
+              onClick={() => setSpan(issue.span)}
+            >
+              {issue.message}
+            </button>
+          ))}
+          {[...groups].map(([title, rows]) => (
+            <div key={title}>
+              <b>{title}</b>
+              {rows.map((f) => (
+                <button
+                  type="button"
+                  key={f.localId}
+                  aria-pressed={f.span === span}
+                  onClick={() => setSpan(f.span)}
+                >
+                  {describe(f)}
+                  <small>
+                    {f.localId}　·　第 {f.span.startLine}–{f.span.endLine} 行
+                  </small>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+        <pre>
+          {span ? (
+            <>
+              {rawContent.slice(0, span.start)}
+              <mark ref={target}>{rawContent.slice(span.start, span.end)}</mark>
+              {rawContent.slice(span.end)}
+            </>
+          ) : (
+            rawContent
+          )}
+        </pre>
+      </div>
+    </>
+  );
+}
+
+export default function Materials({
+  base,
+  sources,
+  workspace,
+  edit,
+  dirty,
+  disabled,
+}: Props) {
+  const path = base + "/sources";
+  const client = useQueryClient();
+  const [dialog, setDialog] = useState<Source | "new">();
+  const params = new URLSearchParams(location.search);
+  const [focus, setFocus] = useState(params.get("source") || "");
+  const [version, setVersion] = useState(params.get("version") || "");
+  const histories = useQueries({
+    queries: sources.map((s) => {
+      const url = path + "/" + s.sourceId + "/versions";
+      return { queryKey: [url], queryFn: () => api<Summary[]>(url) };
+    }),
+  });
+  const archive = useMutation({
+    mutationFn: (s: Source) =>
+      api(
+        path + "/" + s.sourceId + "?baseVersionId=" + s.current.versionId,
+        "DELETE",
+      ),
+    onSuccess: async () => {
+      open("", "");
+      await Promise.all(
+        [base, path].map((p) => client.invalidateQueries({ queryKey: [p] })),
+      );
+    },
+  });
+  function open(id: string, v: string) {
+    setFocus(id);
+    setVersion(v);
+    history.replaceState(
+      null,
+      "",
+      location.pathname +
+        (id ? "?" + new URLSearchParams({ source: id, version: v }) : ""),
+    );
+  }
+  function imported(s: Source) {
+    setDialog(undefined);
+    client.setQueryData<Source[]>([path], (old) => [
+      s,
+      ...(old || []).filter((x) => x.sourceId !== s.sourceId),
+    ]);
+    void client.invalidateQueries({
+      queryKey: [path + "/" + s.sourceId + "/versions"],
+    });
+    open(s.sourceId, s.current.versionId);
+  }
+  const index = sources.findIndex((s) => s.sourceId === focus);
+  const source = sources[index];
+  const versions = histories[index]?.data || [];
+  const v = version || source?.current.versionId;
+  const detail = useRead<Version>(
+    path + "/" + focus + "/versions/" + v,
+    !!source && /^\d+$/.test(v),
+  );
+  const locked = disabled || archive.isPending;
+  return (
+    <div className="sheet">
+      <div className="strip">
+        <h2>知识资料 · {sources.length}</h2>
+        <Button disabled={locked} onClick={() => setDialog("new")}>
+          导入资料
+        </Button>
+      </div>
+      <Failure
+        error={archive.error || histories.find((q) => q.error)?.error || null}
+      />
+      {sources.length === 0 && (
+        <Empty description="可导入 PostgreSQL DDL 或 Markdown，也可仅保存目标。" />
+      )}
+      {sources.map((s, i) => {
+        const rows = histories[i]?.data || [];
+        const picked = rows.find((x) =>
+          workspace.sourceVersionIds.includes(x.versionId),
+        );
+        const shown = picked || s.current;
+        const blocked = (x: Summary) =>
+          x.parseStatus === "FAILED" ||
+          (x.parseStatus === "PARTIAL" && !workspace.allowPartial);
+        return (
+          <div key={s.sourceId} className="source">
+            <div className="strip">
+              <Checkbox
+                checked={!!picked}
+                disabled={locked || !rows.length || (!picked && blocked(shown))}
+                onChange={(e) =>
+                  edit(
+                    choose(
+                      workspace,
+                      rows,
+                      e.target.checked ? shown.versionId : undefined,
+                    ),
+                  )
+                }
+              >
+                {s.name}
+              </Checkbox>
+              <Tag color={colors[shown.parseStatus]}>
+                {labels[shown.parseStatus]}
+              </Tag>
+            </div>
+            <small>
+              #{s.sourceId}　·　{s.type}　·　{picked ? "已选" : "最新"} v
+              {shown.versionNo}　·　{shown.fragmentCount} 个片段　·　
+              {shown.issueCount} 条提示
+            </small>
+            {picked && picked.versionId !== s.current.versionId && (
+              <Tag color="blue">已有新版 v{s.current.versionNo}</Tag>
+            )}
+            {shown.parseStatus === "PARTIAL" && !workspace.allowPartial && (
+              <p>使用该版本前，请允许部分解析或取消选择。</p>
+            )}
+            {shown.parseStatus === "FAILED" && (
+              <p>该版本无法选入，请查看解析提示或更换版本。</p>
+            )}
+            <div className="actions">
+              <Button
+                type="link"
+                onClick={() => open(s.sourceId, shown.versionId)}
+              >
+                查看原文与版本
+              </Button>
+              <Button
+                type="text"
+                disabled={locked}
+                onClick={() => setDialog(s)}
+              >
+                替换
+              </Button>
+              <Popconfirm
+                title={"归档 " + s.name + "？"}
+                description="所有版本将从资料列表隐藏，已选版本将从工作区移除并清空问答。"
+                onConfirm={() => archive.mutate(s)}
+              >
+                <Button
+                  disabled={locked || dirty}
+                  title={dirty ? "请先保存工作区再归档" : ""}
+                  type="text"
+                >
+                  归档
+                </Button>
+              </Popconfirm>
+            </div>
+          </div>
+        );
+      })}
+      {dialog && (
+        <ImportDialog
+          path={path}
+          source={dialog === "new" ? undefined : dialog}
+          close={() => setDialog(undefined)}
+          done={imported}
+        />
+      )}
+      {source && (
+        <Modal
+          open
+          width={980}
+          footer={null}
+          title={source.name}
+          onCancel={() => open("", "")}
+        >
+          <div className="studio-form">
+            <div className="strip">
+              <Select
+                aria-label="历史版本"
+                value={v}
+                onChange={(id) => open(focus, id)}
+                options={versions.map((x) => ({
+                  value: x.versionId,
+                  label:
+                    "v" +
+                    x.versionNo +
+                    " · " +
+                    labels[x.parseStatus] +
+                    " · " +
+                    new Date(x.createdAt).toLocaleString("zh-CN") +
+                    (x.versionId === source.current.versionId ? " · 最新" : ""),
+                }))}
+              />
+              <Button
+                type="primary"
+                disabled={
+                  locked ||
+                  !detail.data ||
+                  !versions.some((x) => x.versionId === v) ||
+                  workspace.sourceVersionIds.includes(v) ||
+                  detail.data.parseStatus === "FAILED" ||
+                  (detail.data.parseStatus === "PARTIAL" &&
+                    !workspace.allowPartial)
+                }
+                onClick={() => {
+                  edit(choose(workspace, versions, v));
+                  open("", "");
+                }}
+              >
+                {workspace.sourceVersionIds.includes(v)
+                  ? "已选入工作区"
+                  : "选入此版本"}
+              </Button>
+            </div>
+            {detail.data?.parseStatus === "PARTIAL" &&
+              !workspace.allowPartial && (
+                <Alert
+                  type="warning"
+                  message="选入前请在建模设置中允许部分解析。"
+                />
+              )}
+            <Failure error={detail.error} />
+            {detail.isLoading && <Spin />}
+            {detail.data && <Preview key={v} version={detail.data} />}
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

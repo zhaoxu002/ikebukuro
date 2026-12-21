@@ -1,0 +1,273 @@
+import React, { useState, useEffect } from "react";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Empty,
+  Input,
+  Modal,
+  Popconfirm,
+  Spin,
+  Tag,
+} from "antd";
+import {
+  ApartmentOutlined,
+  PlusOutlined,
+  InboxOutlined,
+} from "@ant-design/icons";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api, Ontology, Source, useRead, Workspace } from "./api";
+import Materials from "./Materials";
+
+import { Failure, useGuard } from "./RequestState";
+
+type Fields = { name: string; goal: string };
+function Inputs({
+  value,
+  onEdit,
+  disabled,
+}: {
+  value: Fields;
+  onEdit: (v: Partial<Fields>) => void;
+  disabled: boolean;
+}) {
+  return (
+    <>
+      <label>
+        本体名称
+        <Input
+          disabled={disabled}
+          maxLength={120}
+          placeholder="例如，采购管理"
+          value={value.name}
+          onChange={(e) => onEdit({ name: e.target.value })}
+        />
+      </label>
+      <label>
+        建模目标
+        <Input.TextArea
+          disabled={disabled}
+          rows={4}
+          placeholder="希望梳理哪些业务概念和关系？"
+          value={value.goal}
+          onChange={(e) => onEdit({ goal: e.target.value })}
+        />
+      </label>
+    </>
+  );
+}
+
+function Catalog() {
+  const list = useRead<Ontology[]>("");
+  const [draft, setDraft] = useState<Fields>();
+  const create = useMutation({
+    mutationFn: (fields: Fields) => api<Ontology>("", "POST", fields),
+  });
+  useGuard(!!(draft?.name || draft?.goal) && !create.isSuccess);
+  useEffect(() => {
+    if (create.data) location.assign("/ontologies/" + create.data.ontologyId);
+  }, [create.data]);
+  const archive = useMutation({
+    mutationFn: (o: Ontology) =>
+      api("/" + o.ontologyId + "?revision=" + o.revision, "DELETE"),
+    onSuccess: () => list.refetch(),
+  });
+  return (
+    <>
+      <div className="strip">
+        <h1>我的本体</h1>
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={() => {
+            create.reset();
+            setDraft({ name: "", goal: "" });
+          }}
+        >
+          新建本体
+        </Button>
+      </div>
+      <Failure error={list.error || archive.error} />
+      {list.isLoading && <Spin />}
+      {list.data?.length === 0 && (
+        <div className="sheet">
+          <Empty description="还没有本体。新建本体后即可导入资料。" />
+        </div>
+      )}
+      <div className="catalog">
+        {list.data?.map((o) => (
+          <div className="sheet project" key={o.ontologyId}>
+            <div className="strip">
+              <small>
+                #{o.ontologyId}　·　
+                {new Date(o.updatedAt).toLocaleString("zh-CN")}
+              </small>
+              <Popconfirm
+                title="归档本体？"
+                description="归档后将无法访问本体、资料和历史版本。"
+                onConfirm={() => archive.mutate(o)}
+              >
+                <Button
+                  disabled={archive.isPending || !!o.activeRunId}
+                  icon={<InboxOutlined />}
+                  type="text"
+                >
+                  归档
+                </Button>
+              </Popconfirm>
+            </div>
+            <h2>
+              <a href={"/ontologies/" + o.ontologyId}>{o.name}</a>
+            </h2>
+            <p>{o.goal}</p>
+            <div className="strip">
+              <small>
+                {o.sourceCount} 份资料　{o.conceptCount} 个概念　
+                {o.relationCount} 条关系
+              </small>
+              <a href={"/ontologies/" + o.ontologyId}>打开工作区 →</a>
+            </div>
+          </div>
+        ))}
+      </div>
+      {draft && (
+        <Modal
+          open
+          title="新建本体"
+          okText="创建并打开"
+          confirmLoading={create.isPending}
+          okButtonProps={{ disabled: !draft.name.trim() || !draft.goal.trim() }}
+          onCancel={() => {
+            if (!create.isPending) setDraft(undefined);
+          }}
+          onOk={() => create.mutate(draft)}
+        >
+          <div className="studio-form">
+            <Inputs
+              value={draft}
+              onEdit={(v) => setDraft({ ...draft, ...v })}
+              disabled={create.isPending}
+            />
+            <Failure error={create.error} />
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function Editor({ path }: { path: string }) {
+  const client = useQueryClient();
+  const record = useRead<Ontology>(path);
+  const sources = useRead<Source[]>(path + "/sources");
+  const [draft, setDraft] = useState<Ontology>();
+  const save = useMutation({
+    mutationFn: ({ name, goal, revision, workspace }: Ontology) =>
+      api<Ontology>(path, "PUT", { name, goal, revision, workspace }),
+    onSuccess: (o) => {
+      client.setQueryData([path], o);
+      setDraft(undefined);
+    },
+  });
+  useGuard(!!draft);
+  const o = draft || record.data;
+  if (!o || !sources.data)
+    return record.error || sources.error ? (
+      <Failure error={record.error || sources.error} />
+    ) : (
+      <Spin />
+    );
+  const change = (v: Partial<Fields> & { workspace?: Workspace }) => {
+    save.reset();
+    setDraft({
+      ...o,
+      ...v,
+      ...(v.goal !== undefined
+        ? {
+            workspace: {
+              sourceVersionIds: o.workspace.sourceVersionIds,
+              allowPartial: o.workspace.allowPartial,
+              decisions: [],
+            },
+          }
+        : {}),
+    });
+  };
+  const disabled = save.isPending || !!o.activeRunId;
+  return (
+    <>
+      <div className="strip">
+        <h1>{record.data?.name}</h1>
+        <div>
+          <Tag color={draft ? "gold" : "green"}>
+            {draft ? "未保存" : "已保存"} · R{o.revision}
+          </Tag>
+          <Button
+            type="primary"
+            disabled={!draft || !o.name.trim() || !o.goal.trim() || disabled}
+            loading={save.isPending}
+            onClick={() => save.mutate(o)}
+          >
+            保存工作区
+          </Button>
+        </div>
+      </div>
+      <Failure error={save.error || record.error || sources.error} />
+      {o.activeRunId && (
+        <Alert type="info" message="任务运行中，工作区暂时只读" />
+      )}
+      <div className="editor">
+        <div className="sheet studio-form">
+          <h2>建模设置</h2>
+          <Inputs value={o} onEdit={change} disabled={disabled} />
+          <Checkbox
+            checked={o.workspace.allowPartial}
+            disabled={disabled}
+            onChange={(e) =>
+              change({
+                workspace: {
+                  sourceVersionIds: o.workspace.sourceVersionIds,
+                  allowPartial: e.target.checked,
+                  decisions: [],
+                },
+              })
+            }
+          >
+            允许使用部分解析的资料
+          </Checkbox>
+          <p>
+            <small>
+              已选 {o.workspace.sourceVersionIds.length}{" "}
+              份资料。上传后需手动选入版本并保存，替换文件不会改变已选版本。
+            </small>
+          </p>
+        </div>
+        <Materials
+          base={path}
+          sources={sources.data}
+          workspace={o.workspace}
+          edit={(workspace) => change({ workspace })}
+          dirty={!!draft}
+          disabled={disabled}
+        />
+      </div>
+    </>
+  );
+}
+
+export default function Studio() {
+  const match = location.pathname.match(/^\/ontologies\/(\d+)\/?$/);
+  return (
+    <div className="studio">
+      <div className="brand">
+        <ApartmentOutlined style={{ fontSize: 23, color: "#087b73" }} />
+        <b>本体工作台</b>
+        <a href="/ontologies">我的本体</a>
+        {match && <small>/　工作区 #{match[1]}</small>}
+      </div>
+      <div className="page">
+        {match ? <Editor path={"/" + match[1]} /> : <Catalog />}
+      </div>
+    </div>
+  );
+}

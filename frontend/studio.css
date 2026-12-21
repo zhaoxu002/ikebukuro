@@ -1,0 +1,203 @@
+body {
+  margin: 0;
+  background: #f5f7f9;
+}
+.studio,
+.studio-form {
+  font:
+    14px/1.6 Inter,
+    "Segoe UI",
+    "Microsoft YaHei",
+    sans-serif;
+  color: #1b2c3d;
+  overflow-wrap: anywhere;
+}
+.studio *,
+.studio-form * {
+  box-sizing: border-box;
+}
+.studio .brand,
+.studio .strip,
+.studio-form .strip,
+.studio .actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.studio .brand {
+  background: white;
+  border-bottom: 1px solid #dce5e9;
+  padding: 18px 4vw;
+  font-size: 16px;
+}
+.studio .brand a {
+  border-left: 1px solid #dce5e9;
+  padding-left: 18px;
+  margin-left: 8px;
+  font-size: 14px;
+}
+.studio a {
+  text-decoration: none;
+  color: #087b73;
+}
+.studio a:hover {
+  text-decoration: underline;
+}
+.studio .page {
+  max-width: 1380px;
+  margin: 32px auto;
+  padding: 0 4vw;
+}
+.studio .strip,
+.studio-form .strip {
+  justify-content: space-between;
+}
+.studio .page > .strip {
+  margin-bottom: 22px;
+}
+.studio h1,
+.studio h2 {
+  margin: 0;
+  font-size: 24px;
+}
+.studio h2 {
+  font-size: 17px;
+}
+.studio small,
+.studio-form small {
+  color: #617283;
+  font-size: 12px;
+}
+.studio .catalog,
+.studio .editor,
+.studio-form .preview {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 355px), 1fr));
+}
+.studio .editor,
+.studio-form .preview {
+  grid-template-columns: minmax(290px, 1fr) minmax(0, 2fr);
+  align-items: start;
+}
+.studio .sheet {
+  padding: 24px;
+  background: white;
+  border: 1px solid #e2e8ee;
+  box-shadow: 0 2px 5px #20334006;
+  border-radius: 12px;
+}
+.studio .project {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.studio .project p {
+  flex: 1;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 140px;
+}
+.studio .source {
+  border-top: 1px solid #e2e8ee;
+  margin-top: 18px;
+  padding-top: 16px;
+}
+.studio .source > .strip {
+  margin-bottom: 6px;
+}
+.studio .actions {
+  margin: 8px 0 -6px -14px;
+  gap: 0;
+}
+.studio .ant-empty {
+  padding: 40px 0;
+}
+.studio .ant-alert {
+  margin-bottom: 14px;
+}
+.studio-form > label:not(.ant-checkbox-wrapper),
+.studio-form > .strip,
+.studio-form > .ant-alert,
+.studio-form > textarea {
+  display: block;
+  margin: 16px 0;
+}
+.studio-form > .strip {
+  display: flex;
+}
+.studio-form > .strip > .ant-input,
+.studio-form > .strip > .ant-select {
+  flex: 1;
+  min-width: 120px;
+}
+.studio-form > .strip > .ant-input {
+  flex: 3;
+}
+.studio-form label > input,
+.studio-form label > textarea {
+  display: block;
+  margin-top: 6px;
+  max-width: 100%;
+}
+.studio-form .preview {
+  margin-top: 16px;
+}
+.studio-form .preview > div,
+.studio-form .preview pre {
+  max-height: 55vh;
+  overflow: auto;
+}
+.studio-form .preview pre {
+  margin: 0;
+  white-space: pre-wrap;
+  background: #f5f7fa;
+  padding: 18px;
+  border-radius: 8px;
+  line-height: 1.7;
+}
+.studio-form .preview button {
+  display: block;
+  width: 100%;
+  padding: 9px;
+  text-align: left;
+  background: white;
+  border: none;
+  border-radius: 6px;
+  color: #1b2c3d;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.studio-form .preview button.issue {
+  color: #9d4604;
+  background: #fff7e8;
+  margin-bottom: 6px;
+}
+.studio-form .preview button:hover,
+.studio-form .preview button[aria-pressed="true"] {
+  background: #e4f5f1;
+  color: #087b73;
+}
+.studio-form .preview small {
+  display: block;
+}
+.studio-form mark {
+  background: #ffe184;
+}
+@media (max-width: 810px) {
+  .studio .editor,
+  .studio-form .preview {
+    grid-template-columns: 1fr;
+  }
+  .studio-form .preview > div {
+    max-height: 25vh;
+  }
+  .studio-form .preview pre {
+    max-height: 35vh;
+  }
+  .studio .sheet {
+    padding: 16px;
+  }
+}
