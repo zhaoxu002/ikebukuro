@@ -40,7 +40,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   history.replaceState(null, "", "/");
 });
-function show(path: string) {
+function show(path: string, v2=false) {
   history.replaceState(null, "", path);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -59,6 +59,8 @@ function show(path: string) {
         }));
       if (id === "adopt")
         return { ...ontology, revision: 4, adoptedVersionId: "12" };
+      if (id === "validate") return {checks:[{id:"sample",key:"Count",status:"FAIL"}],shapes:"",omitted:[]};
+      if (v2) return {modelVersionId:id,model:{...model,schemaVersion:2,policies:[],constraints:[{key:"Count",kind:"COUNT",scope:"PurchaseOrder",property:"hasSupplier",min:1,when:[],evidenceIds:["S3"]}]},turtle:"sample",findings:[]};
       if (id === "S3") return { kind: "GOAL", quote: "目标原文" };
       return { modelVersionId: id, model, turtle: "sample", findings: [] };
     };
@@ -139,4 +141,11 @@ test("review switches panels and preserves the panorama layout", async () => {
   fireEvent.click(screen.getByLabelText("模型可视化"));
   expect(screen.getByLabelText("比较起点").closest("[hidden]")).toBeTruthy();
   expect(screen.getByTestId("selected").dataset.layout).toBe("cose");
+});
+test("sample validation is scoped to the selected v2 model",async()=>{
+  const {calls}=show("/ontologies/7/versions/12",true);
+  fireEvent.click(await screen.findByText("样例数据校验与 SHACL 导出"));
+  fireEvent.click(screen.getByText("校验样例"));
+  await screen.findByText(/sample · Count · 违规/);
+  expect(calls.some(c=>c.method==="POST" && c.url.endsWith("/12/validate"))).toBe(true);
 });

@@ -29,12 +29,15 @@ const status = {
   UNCHANGED: ["未变化", "default"],
 };
 const types = {
+  constraints: "约束",
+  policies: "业务规则",
   concepts: "概念",
   dataProperties: "属性",
   relations: "关系",
   inheritances: "继承",
 };
 const labels: Record<string, string> = {
+  scope: "适用概念", when: "条件", exceptions: "例外", requirement: "要求", modality: "效力",
   type: "类型",
   label: "名称",
   description: "说明",
@@ -52,11 +55,14 @@ type Index = Map<string, Entry>;
 
 function index(model: Model) {
   const entries: Index = new Map();
-  for (const group of Object.keys(types) as (keyof Model)[]) {
-    for (const row of model[group]) {
+  for (const group of Object.keys(types) as (keyof typeof types)[]) {
+    for (const row of model[group] ?? []) {
       const address =
         "key" in row ? "K/" + row.key : "I/" + row.child + "/" + row.parent;
-      entries.set(address, { ...row, type: types[group] });
+      const entry: Entry = { type: types[group] };
+      for (const [k,v] of Object.entries(row))
+        entry[k] = k==="evidenceIds" ? row.evidenceIds : typeof v==="string" ? v : JSON.stringify(v);
+      entries.set(address, entry);
     }
   }
   return entries;

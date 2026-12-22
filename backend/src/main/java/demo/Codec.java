@@ -10,6 +10,7 @@ import java.io.StringWriter;
 import java.util.*;
 
 class Codec {
+    private static final String MD="urn:ikebukuro:modeldraft:2:";
     static final String NS="https://example.org/ontology/procurement#";
     private static final List<Resource> TYPES=List.of(OWL.Class,OWL.DatatypeProperty,OWL.ObjectProperty);
 
@@ -40,23 +41,43 @@ class Codec {
         }
         for (var n:draft.get("inheritances"))
             graph.createResource(namespace+n.get("child").asText()).addProperty(RDFS.subClassOf,graph.createResource(namespace+n.get("parent").asText()));
+        if(draft.has("schemaVersion")) {
+            graph.setNsPrefix("md",MD);
+            graph.createResource(namespace).addLiteral(graph.createProperty(MD+"version"),2);
+            var clean=(ObjectNode)draft.deepCopy();
+            Rules.entries(clean).values().forEach(row->row.remove("evidenceIds"));
+            for(var group:Rules.GROUPS) {
+                int index=0;
+                for(var row:clean.get(group)) {
+                    if(row.path("kind").asText().equals("DISJOINT"))
+                        graph.createResource(namespace+row.get("scope").asText()).addProperty(OWL.disjointWith,
+                            graph.createResource(namespace+row.get("other").asText()));
+                    var resource=graph.createResource(namespace+row.get("key").asText());
+                    resource.addProperty(RDF.type,graph.createResource(MD+group))
+                        .addProperty(graph.createProperty(MD+"scope"),graph.createResource(namespace+row.get("scope").asText()))
+                        .addLiteral(graph.createProperty(MD+"index"),index++)
+                        .addProperty(graph.createProperty(MD+"definition"),graph.createTypedLiteral(row.toString(),RDF.getURI()+"JSON"));
+                }
+            }
+        }
         var out=new StringWriter();
         graph.write(out,"TURTLE");
         var parsed=ModelFactory.createDefaultModel().read(new StringReader(out.toString()),null,"TURTLE");
         if (!parsed.isIsomorphicWith(graph)) throw new IllegalStateException();
         var projection=project(parsed, evidenceMap(draft), demo ? draft : null);
+        if(draft.has("schemaVersion")&&!project(parsed,evidenceMap(draft),draft).equals(draft))
+            throw new IllegalStateException("ModelDraft projection mismatch");
         return new Preview(projection,out.toString(),demo ? findings : remap(findings,draft,projection));
     }
 
-    private static String address(JsonNode row) {
+    static String address(JsonNode row) {
         return row.has("key") ? "K/"+row.get("key").asText()
             : "I/"+row.get("child").asText()+"/"+row.get("parent").asText();
     }
 
     static ObjectNode evidenceMap(JsonNode draft) {
         var map=JsonNodeFactory.instance.objectNode();
-        for (String group : Validation.GROUPS)
-            for (var row : draft.get(group)) map.set(address(row),row.get("evidenceIds"));
+        Rules.entries(draft).forEach((id,row)->map.set(id,row.get("evidenceIds")));
         return map;
     }
 
@@ -96,6 +117,16 @@ class Codec {
             if (demoOrder==null) rows.addAll(indexed.values());
             else for (var original : demoOrder.get(group)) rows.add(indexed.get(address(original)));
         }
+        if(model.contains(null,model.createProperty(MD+"version"))) {
+            result.put("schemaVersion",2);
+            for(var group:Rules.GROUPS) {
+                var rows=result.putArray(group);
+                var nodes=model.listResourcesWithProperty(RDF.type,model.createResource(MD+group)).toList();
+                nodes.sort(Comparator.comparingInt(n->n.getRequiredProperty(model.createProperty(MD+"index")).getInt()));
+                for(var node:nodes) rows.add(Store.parseJson(node.getRequiredProperty(model.createProperty(MD+"definition")).getString()));
+            }
+            Rules.entries(result).forEach((id,row)->row.set("evidenceIds",evidence.required(id)));
+        }
         return result;
     }
 
@@ -104,9 +135,9 @@ class Codec {
         for (String group : Validation.GROUPS) {
             var index=new HashMap<String,Integer>();
             int i=0;
-            for (var row : projection.get(group)) index.put(address(row),i++);
+            for (var row : projection.path(group)) index.put(address(row),i++);
             i=0;
-            for (var row : draft.get(group))
+            for (var row : draft.path(group))
                 paths.put("/"+group+"/"+i++, "/"+group+"/"+index.get(address(row)));
         }
         return findings.stream().map(f->{

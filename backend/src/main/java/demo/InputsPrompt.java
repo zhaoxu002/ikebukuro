@@ -35,10 +35,17 @@ final class InputsPrompt {
 
     private static String compile(String common,String task,JsonNode models,String name,String fixture)
         throws IOException {
+        var contract=schema(models,name);
+        if(name.equals("ModelDraft")) {
+            var draft=(ObjectNode)contract.at("/$defs/ModelDraft");
+            draft.withArray("required").add("schemaVersion").add("constraints").add("policies").add("coverage");
+            ((ObjectNode)draft.get("properties")).putObject("coverage").put("type","object")
+                .putObject("additionalProperties").put("type","string");
+        }
         return String.join("\n",common,read("prompts/"+task+".md"),
             "本次可引用的短 ID 只来自用户消息 goal、fragments（含 items）和 answers 的 id 字段。",
             "章节的 knowledgeHints 是模型生成的待核实提示，不能用作证据。请核对 text 原文，仅引用原文章节的 id。",
-            "输出 JSON Schema",schema(models,name).toString(),
+            "输出 JSON Schema",contract.toString(),
             "以下示例仅说明格式，示例中的证据 ID 不属于本次输入。",read("fixtures/"+fixture+".json"));
     }
 

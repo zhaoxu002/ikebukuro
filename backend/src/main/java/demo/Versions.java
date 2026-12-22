@@ -78,6 +78,15 @@ class Versions {
             },id(ontologyId),id(modelVersionId)).stream().findFirst().orElseThrow(Store::missing);
     }
 
+    @PostMapping("/model-versions/{modelVersionId}/validate")
+    public ObjectNode validateInstances(@PathVariable String ontologyId,@PathVariable String modelVersionId,
+                                        @RequestBody byte[] bytes) {
+        if(bytes.length>262144) throw invalid("/instances");
+        var version=get(ontologyId,modelVersionId);
+        var ns=db.queryForObject("select namespace from ontology where id=?",String.class,id(ontologyId));
+        return new InstanceCheck(version.get("model"),ns).run(body(bytes,"instances").path("instances"));
+    }
+
     @PostMapping("/model-versions/{modelVersionId}/adopt")
     @Transactional
     public ObjectNode adopt(@PathVariable String ontologyId,@PathVariable String modelVersionId,

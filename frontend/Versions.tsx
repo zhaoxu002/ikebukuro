@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { Alert, Button, Checkbox, Input, Radio, Spin, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, useRead, Ontology, Fragment } from "./api";
-import { Graph, GraphLayout, Model } from "./App";
+import { Graph, GraphLayout, Model, Rule } from "./App";
 import { Failure } from "./RequestState";
 import Comparison from "./Comparison";
 import { FeedbackPanel, useFeedback } from "./Feedback";
@@ -109,7 +109,28 @@ function Citation({ base, id }: { base: string; id: string }) {
 
 function rowsFor(model: Model): Row[] {
   const names = new Map(model.concepts.map((x) => [x.key, x.label]));
+  for (const p of [...model.dataProperties,...model.relations]) names.set(p.key,p.label);
+  const name = (k:string) => names.get(k) ?? k;
+  const condition = (r: Pick<Rule,"when"|"conditionText">) =>
+    r.conditionText || r.when?.map(c => (c.via?name(c.via)+" → ":"")+name(c.property)+" "+c.op+" "+String(c.value)).join(" 且 ") || "始终";
+  const restriction = (r: Rule) => r.kind==="DISJOINT" ? "与 "+name(r.other!)+" 互斥"
+    : r.kind==="BEFORE" ? "早于 "+name(r.other!)
+    : r.kind==="IN" ? "取值 "+r.values?.join("、")
+    : r.kind==="RANGE" ? "范围 "+(r.lower?.inclusive?"[":"(")+(r.lower?.value??"−∞")+", "+(r.upper?.value??"∞")+(r.upper?.inclusive?"]":")")
+    : "数量 "+(r.min ?? 0)+" 至 "+(r.max ?? "不限");
+  const rules = [...(model.constraints ?? []), ...(model.policies ?? [])];
   return [
+    ...rules.map(r => ({
+      key: r.key,
+      label: r.requirement ?? name(r.property??r.scope)+" "+restriction(r),
+      kind: r.modality ? "业务规则" : "约束",
+      refs: [r.scope, ...(r.actor ? [r.actor] : [])],
+      detail: name(r.scope)+" · "+condition(r)+" → "+(r.modality
+        ? (r.actor ? name(r.actor)+" " : "")+({MUST:"必须",MAY:"允许",MUST_NOT:"禁止"})[r.modality]+r.requirement
+        : name(r.property??r.scope)+" "+restriction(r)),
+      description: r.exceptions?.map(e=>"例外（"+condition(e)+"）"+e.effect+" ["+e.evidenceIds.join(", ")+"]").join("；"),
+      evidenceIds: [...new Set([...r.evidenceIds,...(r.exceptions??[]).flatMap(e=>e.evidenceIds)])],
+    })),
     ...model.concepts.map((x) => ({ ...x, kind: "概念", refs: [x.key] })),
     ...model.dataProperties.map((x) => ({
       ...x,
@@ -218,7 +239,7 @@ function Review({
 }) {
   const { model, turtle, findings } = preview;
   const rows = useMemo(() => rowsFor(model), [model]);
-  const [key, select] = useState(rows[0].key);
+  const [key, select] = useState(model.concepts[0].key);
   const hasFeedback = !!runner;
   const [panel, setPanel] = useState(
     hasFeedback && location.hash === "#feedback" ? "feedback" : "model",
@@ -258,7 +279,7 @@ function Review({
       (view !== "元素表" ||
         !onlyFeedback ||
         feedback.targets.has(address(x))) &&
-      [x.key, x.label, ...x.evidenceIds]
+      [x.key, x.label, x.detail, x.description, ...x.evidenceIds]
         .join(" ")
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
@@ -348,6 +369,7 @@ function Review({
             : "没有匹配的元素"}
         </div>
       )}
+      {model.schemaVersion===2 && <Sample key={base} base={base} preview={preview} />}
       {findings.length > 0 && (
         <Alert
           type="warning"
@@ -397,7 +419,7 @@ function Review({
                 layout={layout}
                 model={visible}
                 select={select}
-                selected={item.kind === "属性" ? item.refs[0] : key}
+                selected={["属性","约束","业务规则"].includes(item.kind) ? item.refs[0] : key}
               />
             </>
           )}
@@ -640,4 +662,34 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
       )}
     </section>
   );
+}
+
+type Report = {
+  checks: {id:string; key:string; status:string; detail?:string}[];
+  shapes: string;
+  omitted: string[];
+  inferred?: Record<string,string[]>;
+};
+function Sample({base,preview}:{base:string;preview:Preview}) {
+  const [text,setText]=useState(JSON.stringify([{id:"sample",types:[preview.model.concepts[0].key],values:{}}],null,2));
+  const request=useMutation({
+    mutationFn:async()=>api<Report>(base+"/validate","POST",{instances:JSON.parse(text)}),
+  });
+  const status:Record<string,string>={PASS:"通过",FAIL:"违规",UNKNOWN:"无法判定",SKIPPED:"未触发",REVIEW:"需复核"};
+  const data=request.data;
+  return <details>
+    <summary>样例数据校验与 SHACL 导出</summary>
+    <p>填写 JSON 数组，values 中每个属性填数组，关系填同批实例 ID。十进制用字符串。样例不会保存。仅导出形状时可填 []。</p>
+    <Input.TextArea aria-label="样例数据" rows={6} value={text} disabled={request.isPending}
+      onChange={e=>{setText(e.target.value);request.reset();}} />
+    <Button loading={request.isPending} onClick={()=>request.mutate()}>校验样例</Button>
+    {request.error && <Alert type="error" message={request.error.message}/>}
+    {data && <>
+      <Button onClick={()=>download({...preview,modelVersionId:preview.modelVersionId+"-shapes",turtle:data.shapes})}>下载 SHACL</Button>
+      <p>导出仅包含无条件数据约束。未导出项 {data.omitted.join("、")||"无"}</p>
+      {Object.entries(data.inferred??{}).map(([id,types])=><p key={id}>{id} 的推断类型 {types.join("、")}</p>)}
+      {data.checks.map((r,i)=><p key={i}>{r.id} · {r.key} · {status[r.status]} {r.detail}</p>)}
+      {!data.checks.length && <p>无适用检查项</p>}
+    </>}
+  </details>;
 }
