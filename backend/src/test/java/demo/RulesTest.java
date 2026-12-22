@@ -36,4 +36,32 @@ class RulesTest {
         ((ArrayNode)draft.at("/policies/0/exceptions/0/evidenceIds")).add("fake");
         assertThrows(Validation.Invalid.class,this::check);
     }
+    @Test void validateShapes() {
+        draft.withArray("constraints").addAll((ArrayNode)Store.parseJson("""
+          [{"key":"Positive","scope":"Order","kind":"RANGE","property":"amount","when":[],
+            "lower":{"inclusive":false,"value":"0"},"evidenceIds":["S1"]},
+           {"key":"Allowed","scope":"Order","kind":"IN","property":"amount","when":[],
+            "values":["1","2"],"evidenceIds":["S1"]}]
+          """));
+        check();
+        var result=new InstanceCheck(draft,Codec.NS).run(Store.parseJson("""
+          [{"id":"a","types":["Order"],"values":{"amount":["1.00"]}},
+           {"id":"b","types":["Order"],"values":{"amount":["0"]}},
+           {"id":"c","types":["Order"],"values":{}}]
+          """));
+        var failures=new ArrayList<String>();
+        for(var r:result.get("checks")) if(r.get("status").asText().equals("FAIL"))
+            failures.add(r.get("id").asText()+r.get("key").asText());
+        assertEquals(List.of("cCount","bPositive","bAllowed"),failures);
+        assertTrue(result.get("shapes").asText().contains("minExclusive"));
+    }
+    @Test void missingConditionDoesNotPass() {
+        ((ObjectNode)draft.at("/constraints/0")).set("when",draft.at("/policies/0/when"));
+        check();
+        var report=new InstanceCheck(draft,Codec.NS).run(Store.parseJson("""
+          [{"id":"a","types":["Order"],"values":{}}]
+          """));
+        assertEquals("UNKNOWN",report.at("/checks/0/status").asText());
+        assertEquals("Count",report.at("/omitted/0").asText());
+    }
 }

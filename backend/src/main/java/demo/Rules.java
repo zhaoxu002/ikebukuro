@@ -125,7 +125,31 @@ final class Rules {
     }
 
     void constraint(JsonNode row,String scope,String path) {
-        property(row,scope,path);
+        String type=property(row,scope,path).path("dataType").asText();
+        String common="key scope kind property when evidenceIds ";
+        if(row.path("kind").asText().equals("IN")) {
+            fields(row,path,common+"values");
+            require(row.path("values").isArray()&&!row.get("values").isEmpty(),path);
+            var seen=new HashSet<Object>();
+            for(var v:row.get("values")) require(valid(type,v)&&seen.add(type.equals("decimal")?
+                new java.math.BigDecimal(v.asText()).stripTrailingZeros():v),path+"/values");
+            return;
+        }
+        if(row.path("kind").asText().equals("RANGE")) {
+            fields(row,path,common+"lower upper");
+            require(Set.of("decimal","integer").contains(type)&&(row.has("lower")||row.has("upper")),path);
+            for(var k:List.of("lower","upper")) if(row.has(k)) {
+                var b=row.get(k);
+                fields(b,path+"/"+k,"value inclusive");
+                require(valid(type,b.path("value"))&&b.path("inclusive").isBoolean(),path+"/"+k);
+            }
+            if(row.has("lower")&&row.has("upper")) {
+                int cmp=new java.math.BigDecimal(row.at("/lower/value").asText())
+                    .compareTo(new java.math.BigDecimal(row.at("/upper/value").asText()));
+                require(cmp<0||cmp==0&&row.at("/lower/inclusive").asBoolean()&&row.at("/upper/inclusive").asBoolean(),path);
+            }
+            return;
+        }
         fields(row,path,"key scope kind property when min max evidenceIds");
         require(text(row,"kind",path).equals("COUNT")&&(row.has("min")||row.has("max")),path);
         for(var k:List.of("min","max")) if(row.has(k))

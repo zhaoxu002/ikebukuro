@@ -4,6 +4,44 @@ info:
   version: 2.0.0
   description: 单用户原型。统一 UTF-8 JSON。业务约束见 Ontology-Model.md 和 Ontology-Sources.md。
 paths:
+  /api/v1/ontologies/{ontologyId}/model-versions/{modelVersionId}/validate:
+    post:
+      operationId: validateSample
+      summary: 校验临时实例并导出无条件 SHACL
+      parameters:
+      - {name: ontologyId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+      - {name: modelVersionId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [instances]
+              properties:
+                instances:
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, types, values]
+                    properties:
+                      id: {type: string}
+                      types: {type: array, items: {type: string}}
+                      values: {type: object, additionalProperties: {type: array}}
+      responses:
+        '200':
+          description: 校验明细与形状
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checks: {type: array, items: {type: object}}
+                  shapes: {type: string}
+                  omitted: {type: array, items: {type: string}}
   /api/v1/ontologies/{ontologyId}/markdown-jobs:
     post:
       operationId: queueMarkdown
@@ -1897,7 +1935,19 @@ components:
       additionalProperties: false
       required: [key, scope, kind, property, when, evidenceIds]
       properties:
-        kind: {enum: [COUNT]}
+        kind: {enum: [COUNT, RANGE, IN]}
+        lower: &bound
+          type: object
+          additionalProperties: false
+          required: [value, inclusive]
+          properties:
+            value: {type: [integer, string]}
+            inclusive: {type: boolean}
+        upper: *bound
+        values:
+          type: array
+          minItems: 1
+          items: {type: [integer, string, boolean]}
         key: {type: string}
         scope: {type: string}
         property: {type: string}

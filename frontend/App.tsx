@@ -21,6 +21,9 @@ export type Rule = Condition & {
   kind?: string;
   min?: number;
   max?: number;
+  lower?: {value: string|number; inclusive: boolean};
+  upper?: {value: string|number; inclusive: boolean};
+  values?: (string|number|boolean)[];
   actor?: string;
   modality?: "MUST" | "MUST_NOT" | "MAY";
   requirement?: string;
