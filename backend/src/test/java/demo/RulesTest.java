@@ -28,6 +28,12 @@ class RulesTest {
             Store.parseJson("{\"S1#0\":\"K/Pay\"}"),draft,notes);
         assertEquals(List.of("KNOWLEDGE_LINKED","KNOWLEDGE_GAP"),notes.stream().map(Finding::code).toList());
     }
+    @Test void conflictingCounts() {
+        var duplicate=(ObjectNode)draft.at("/constraints/0").deepCopy();
+        draft.withArray("constraints").add(duplicate.put("key","Forbidden").put("min",0).put("max",0));
+        assertThrows(Validation.Invalid.class,this::check);
+    }
+
     @Test void rejectBadCount() {
         ((ObjectNode)draft.at("/constraints/0")).put("min",2);
         assertThrows(Validation.Invalid.class,this::check);
@@ -57,11 +63,40 @@ class RulesTest {
     }
     @Test void missingConditionDoesNotPass() {
         ((ObjectNode)draft.at("/constraints/0")).set("when",draft.at("/policies/0/when"));
+        draft.putArray("policies");
         check();
         var report=new InstanceCheck(draft,Codec.NS).run(Store.parseJson("""
           [{"id":"a","types":["Order"],"values":{}}]
           """));
         assertEquals("UNKNOWN",report.at("/checks/0/status").asText());
         assertEquals("Count",report.at("/omitted/0").asText());
+    }
+    @Test void inheritedDisjointnessAndCrossObjectTime() {
+        for(String name:List.of("Urgent","Vendor"))
+            draft.withArray("concepts").addObject().put("key",name).put("label",name).putArray("evidenceIds").add("S1");
+        draft.withArray("inheritances").addObject().put("child","Urgent").put("parent","Order").putArray("evidenceIds").add("S1");
+        draft.withArray("relations").addObject().put("key","vendor").put("source","Order").put("target","Vendor")
+            .put("label","供应商").putArray("evidenceIds").add("S1");
+        for(String name:List.of("start","end","active"))
+            draft.withArray("dataProperties").addObject().put("key",name).put("label",name)
+                .put("dataType",name.equals("active")?"boolean":"dateTime").put("owner",name.equals("active")?"Vendor":"Order")
+                .putArray("evidenceIds").add("S1");
+        draft.set("constraints",Store.parseJson("""
+          [{"key":"Exclusive","kind":"DISJOINT","scope":"Order","other":"Vendor","when":[],"evidenceIds":["S1"]},
+           {"key":"Sequence","kind":"BEFORE","scope":"Order","property":"start","other":"end",
+            "when":[{"via":"vendor","property":"active","op":"EQ","value":true}],"evidenceIds":["S1"]}]
+          """));
+        check();
+        var p=Codec.roundTrip(draft,List.of());
+        assertTrue(p.turtle().contains("disjointWith"));
+        var report=new InstanceCheck(draft,Codec.NS).run(Store.parseJson("""
+          [{"id":"x","types":["Urgent","Vendor"],"values":{"vendor":["v"],"amount":["10001"],
+           "start":["2026-01-01T10:00:00+08:00"],"end":["2026-01-01T03:00:00Z"]}},
+           {"id":"v","types":["Vendor"],"values":{"active":[true]}}]
+          """));
+        assertEquals("Order",report.at("/inferred/x/0").asText());
+        assertEquals("UNKNOWN",report.at("/checks/0/status").asText());
+        assertEquals("FAIL",report.at("/checks/1/status").asText());
+        assertEquals("PASS",report.at("/checks/2/status").asText());
     }
 }

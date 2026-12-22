@@ -82,8 +82,14 @@ final class Rules {
         int i=0;
         for(var c:row.get("when")) {
             var p=path+"/when/"+i++;
-            fields(c,p,"property op value");
-            var type=property(c,scope,p).path("dataType").asText();
+            fields(c,p,"property op value via");
+            String owner=scope;
+            if(c.has("via")) {
+                var relation=properties.get(text(c,"via",p));
+                require(relation!=null&&relation.has("target")&&subtype(scope,relation.get("source").asText()),p+"/via");
+                owner=relation.get("target").asText();
+            }
+            var type=property(c,owner,p).path("dataType").asText();
             require(valid(type,c.path("value")),p+"/value");
             var op=text(c,"op",p);
             require(Set.of("EQ","NE").contains(op)||Set.of("integer","decimal").contains(type)
@@ -122,9 +128,48 @@ final class Rules {
                 } else constraint(row,scope,path);
             }
         }
+        checkCounts();
+    }
+
+    // Intersect all unconditional and identical conditional counts inherited by a class.
+    private record CountKey(String property, JsonNode conditions) {}
+    void checkCounts() {
+        for(var cls:concepts) {
+            var ranges=new HashMap<CountKey,int[]>();
+            for(var r:model.path("constraints")) {
+                if(!r.path("kind").asText().equals("COUNT")||!subtype(cls,r.get("scope").asText())) continue;
+                var key=new CountKey(r.get("property").asText(),r.get("when"));
+                var bounds=ranges.computeIfAbsent(key,k->new int[]{0,Integer.MAX_VALUE});
+                bounds[0]=Math.max(bounds[0],r.path("min").asInt());
+                bounds[1]=Math.min(bounds[1],r.path("max").asInt(Integer.MAX_VALUE));
+            }
+            ranges.forEach((k,b)->{
+                var base=ranges.getOrDefault(new CountKey(k.property(),com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode()),b);
+                if(Math.max(b[0],base[0])>Math.min(b[1],base[1]))
+                    throw new Validation.Invalid("INVALID_SHAPE","/constraints",cls+" 的 "+k.property()+" 数量限制冲突");
+            });
+        }
     }
 
     void constraint(JsonNode row,String scope,String path) {
+        if(row.path("kind").asText().equals("DISJOINT")) {
+            fields(row,path,"key scope kind other when evidenceIds");
+            String other=text(row,"other",path);
+            require(concepts.contains(other)&&row.get("when").isEmpty(),path);
+            for(var cls:concepts) require(!subtype(cls,scope)||!subtype(cls,other),path+"/other");
+            return;
+        }
+        if(row.path("kind").asText().equals("BEFORE")) {
+            fields(row,path,"key scope kind property other when evidenceIds");
+            String other=text(row,"other",path);
+            require(!other.equals(row.path("property").asText()),path);
+            for(String field:List.of("property","other")) {
+                var prop=properties.get(text(row,field,path));
+                require(prop!=null&&prop.path("dataType").asText().equals("dateTime")
+                    &&subtype(scope,prop.get("owner").asText()),path+"/"+field);
+            }
+            return;
+        }
         String type=property(row,scope,path).path("dataType").asText();
         String common="key scope kind property when evidenceIds ";
         if(row.path("kind").asText().equals("IN")) {

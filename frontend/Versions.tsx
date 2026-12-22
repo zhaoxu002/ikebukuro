@@ -112,20 +112,22 @@ function rowsFor(model: Model): Row[] {
   for (const p of [...model.dataProperties,...model.relations]) names.set(p.key,p.label);
   const name = (k:string) => names.get(k) ?? k;
   const condition = (r: Pick<Rule,"when"|"conditionText">) =>
-    r.conditionText || r.when?.map(c => name(c.property)+" "+c.op+" "+String(c.value)).join(" 且 ") || "始终";
-  const restriction = (r: Rule) => r.kind==="IN" ? "取值 "+r.values?.join("、")
+    r.conditionText || r.when?.map(c => (c.via?name(c.via)+" → ":"")+name(c.property)+" "+c.op+" "+String(c.value)).join(" 且 ") || "始终";
+  const restriction = (r: Rule) => r.kind==="DISJOINT" ? "与 "+name(r.other!)+" 互斥"
+    : r.kind==="BEFORE" ? "早于 "+name(r.other!)
+    : r.kind==="IN" ? "取值 "+r.values?.join("、")
     : r.kind==="RANGE" ? "范围 "+(r.lower?.inclusive?"[":"(")+(r.lower?.value??"−∞")+", "+(r.upper?.value??"∞")+(r.upper?.inclusive?"]":")")
     : "数量 "+(r.min ?? 0)+" 至 "+(r.max ?? "不限");
   const rules = [...(model.constraints ?? []), ...(model.policies ?? [])];
   return [
     ...rules.map(r => ({
       key: r.key,
-      label: r.requirement ?? name(r.property!)+" "+restriction(r),
+      label: r.requirement ?? name(r.property??r.scope)+" "+restriction(r),
       kind: r.modality ? "业务规则" : "约束",
       refs: [r.scope, ...(r.actor ? [r.actor] : [])],
       detail: name(r.scope)+" · "+condition(r)+" → "+(r.modality
         ? (r.actor ? name(r.actor)+" " : "")+({MUST:"必须",MAY:"允许",MUST_NOT:"禁止"})[r.modality]+r.requirement
-        : name(r.property!)+" "+restriction(r)),
+        : name(r.property??r.scope)+" "+restriction(r)),
       description: r.exceptions?.map(e=>"例外（"+condition(e)+"）"+e.effect+" ["+e.evidenceIds.join(", ")+"]").join("；"),
       evidenceIds: [...new Set([...r.evidenceIds,...(r.exceptions??[]).flatMap(e=>e.evidenceIds)])],
     })),

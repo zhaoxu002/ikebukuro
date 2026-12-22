@@ -11,13 +11,14 @@ type Item = {
 type Edge = { child: string; parent: string; evidenceIds: string[] };
 type Condition = {
   conditionText?: string;
-  when?: {property: string; op: string; value: string | boolean | number}[];
+  when?: {via?: string; property: string; op: string; value: string | boolean | number}[];
 };
 export type Rule = Condition & {
   key: string;
   scope: string;
   evidenceIds: string[];
   property?: string;
+  other?: string;
   kind?: string;
   min?: number;
   max?: number;

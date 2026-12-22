@@ -49,6 +49,9 @@ class Codec {
             for(var group:Rules.GROUPS) {
                 int index=0;
                 for(var row:clean.get(group)) {
+                    if(row.path("kind").asText().equals("DISJOINT"))
+                        graph.createResource(namespace+row.get("scope").asText()).addProperty(OWL.disjointWith,
+                            graph.createResource(namespace+row.get("other").asText()));
                     var resource=graph.createResource(namespace+row.get("key").asText());
                     resource.addProperty(RDF.type,graph.createResource(MD+group))
                         .addProperty(graph.createProperty(MD+"scope"),graph.createResource(namespace+row.get("scope").asText()))

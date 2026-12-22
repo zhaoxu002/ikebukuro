@@ -39,6 +39,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  inferred: {type: object, additionalProperties: {type: array, items: {type: string}}}
                   checks: {type: array, items: {type: object}}
                   shapes: {type: string}
                   omitted: {type: array, items: {type: string}}
@@ -1895,6 +1896,7 @@ components:
       required: [property, op, value]
       properties:
         property: {type: string}
+        via: {type: string}
         op: {enum: [EQ, NE, GT, GE, LT, LE]}
         value: {type: [string, integer, boolean]}
     PolicyException:
@@ -1933,9 +1935,13 @@ components:
     Constraint:
       type: object
       additionalProperties: false
-      required: [key, scope, kind, property, when, evidenceIds]
+      required: [key, scope, kind, when, evidenceIds]
+      if: {properties: {kind: {const: DISJOINT}}}
+      then: {required: [other]}
+      else: {required: [property]}
       properties:
-        kind: {enum: [COUNT, RANGE, IN]}
+        other: {type: string}
+        kind: {enum: [COUNT, RANGE, IN, DISJOINT, BEFORE]}
         lower: &bound
           type: object
           additionalProperties: false

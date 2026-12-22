@@ -92,18 +92,20 @@ class Diffs {
                 var parts=new ArrayList<JsonNode>();
                 parts.add(row);
                 row.path("exceptions").forEach(parts::add);
-                for(var part:parts) {
-                var rebound=new LinkedHashSet<String>();
-                int dropped=0;
-                for (var id:part.required("evidenceIds")) {
-                    String next=reverse.get(old.get(id.asText()));
-                    if (next==null) dropped++;
-                    else rebound.add(next);
-                }
-                rebound.forEach(((ObjectNode)part).putArray("evidenceIds")::add);
-                if (dropped>0) findings.addObject().put("severity","WARNING").put("code","EVIDENCE_DROPPED")
-                    .put("path","/baseModel/"+group+"/"+index+"/evidenceIds")
-                    .put("message","修订起点中有 "+dropped+" 条依据已不在本轮输入中，已移除引用");
+                for(int j=0;j<parts.size();j++) {
+                    var part=parts.get(j);
+                    String suffix=j==0?"":"/exceptions/"+(j-1);
+                    var rebound=new LinkedHashSet<String>();
+                    int dropped=0;
+                    for (var id:part.required("evidenceIds")) {
+                        String next=reverse.get(old.get(id.asText()));
+                        if (next==null) dropped++;
+                        else rebound.add(next);
+                    }
+                    rebound.forEach(((ObjectNode)part).putArray("evidenceIds")::add);
+                    if (dropped>0) findings.addObject().put("severity","WARNING").put("code","EVIDENCE_DROPPED")
+                        .put("path","/baseModel/"+group+"/"+index+suffix+"/evidenceIds")
+                        .put("message","修订起点中有 "+dropped+" 条依据已不在本轮输入中，已移除引用");
                 }
                 index++;
             }
