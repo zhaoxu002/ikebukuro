@@ -16,6 +16,8 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -40,7 +42,12 @@ class Sources {
     private final Store store;
     private final JdbcTemplate db;
 
-    Sources(Store store, JdbcTemplate db) {
+    private final TransactionTemplate tx;
+    private final MarkdownKnowledge knowledge;
+
+    Sources(Store store, JdbcTemplate db, TransactionTemplate tx, MarkdownKnowledge knowledge) {
+        this.tx = tx;
+        this.knowledge = knowledge;
         this.store = store;
         this.db = db;
     }
@@ -104,19 +111,23 @@ class Sources {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ObjectNode create(@PathVariable String ontologyId, @RequestBody(required=false) byte[] bytes) {
         long oid = id(ontologyId);
-        var input = body(bytes, "name", "type", "content");
+        var input = body(bytes, "name", "type", "content", "parseMode");
         String name = required(input, "name", 255);
         String type = required(input, "type", 0);
         if (!type.equals("SQL") && !type.equals("MARKDOWN"))
             throw fail(422, "INVALID_SHAPE", "/type", "请选择 SQL 或 MARKDOWN");
-        store.lock(oid);
-        long sid = db.queryForObject("""
-            INSERT INTO knowledge_source(ontology_id, name, kind) VALUES (?, ?, ?) RETURNING id
-            """, Long.class, oid, name, type);
-        return append(oid, sid, 1, type, input);
+        store.visible(oid);
+        var document = parse(type, input, oid, null, null);
+        return tx.execute(status -> {
+            store.lock(oid);
+            long sid = db.queryForObject("""
+                INSERT INTO knowledge_source(ontology_id, name, kind) VALUES (?, ?, ?) RETURNING id
+                """, Long.class, oid, name, type);
+            return append(oid, sid, 1, document);
+        });
     }
 
     private static boolean validVersion(String base) {
@@ -134,17 +145,21 @@ class Sources {
 
     @PostMapping("/{sourceId}/versions")
     @ResponseStatus(HttpStatus.CREATED)
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ObjectNode replace(@PathVariable String ontologyId, @PathVariable String sourceId,
                               @RequestBody(required=false) byte[] bytes) {
         long oid = id(ontologyId), sid = id(sourceId);
-        var input = body(bytes, "baseVersionId", "content");
+        var input = body(bytes, "baseVersionId", "content", "parseMode");
         String base = required(input, "baseVersionId", 19);
         if (!validVersion(base))
             throw fail(422, "INVALID_SHAPE", "/baseVersionId", "版本标识不合法");
-        store.lock(oid);
-        var source = checkBase(oid, sid, base);
-        return append(oid, sid, source.at("/current/versionNo").asInt()+1, source.get("type").asText(), input);
+        var type = current(oid, sid, false).required("type").asText();
+        var document = parse(type, input, oid, sid, base);
+        return tx.execute(status -> {
+            store.lock(oid);
+            var source = checkBase(oid, sid, base);
+            return append(oid, sid, source.at("/current/versionNo").asInt()+1, document);
+        });
     }
 
     private static String hash(byte[] bytes) {
@@ -155,7 +170,12 @@ class Sources {
         }
     }
 
-    private ObjectNode append(long oid, long sid, int number, String type, ObjectNode input) {
+    private record Document(String text, String hash, ObjectNode parsed, String parser) {}
+
+    private Document parse(String type, ObjectNode input, long oid, Long sid, String base) {
+        boolean sql = type.equals("SQL");
+        String mode = input.has("parseMode") ? required(input,"parseMode",6) : "STATIC";
+        if (!mode.equals("STATIC") && !(mode.equals("LLM") && !sql)) throw invalid("/parseMode");
         if (!input.path("content").isTextual()) throw invalid("/content");
         String text = input.get("content").textValue();
         if (text.startsWith("\uFEFF")) text = text.substring(1);
@@ -166,16 +186,30 @@ class Sources {
                 || text.indexOf(0) >= 0 || !UTF_8.newEncoder().canEncode(text))
             throw fail(422, "INVALID_CONTENT", "/content", "请提供非空 UTF-8 文本，不能含 NUL");
 
-        boolean sql = type.equals("SQL");
         ObjectNode parsed = sql ? SqlParser.parse(text) : MarkdownParser.parse(text);
+        String parser = sql ? "pg-ddl-2" : "markdown-1";
+        if (mode.equals("LLM")) {
+            // Check before spending tokens, release locks during I/O, then recheck at commit.
+            tx.executeWithoutResult(status -> {
+                store.lock(oid);
+                if (sid != null) checkBase(oid, sid, base);
+            });
+            knowledge.enrich(text,parsed);
+            parser = "markdown-llm-1";
+        }
+        return new Document(text,hash(encoded),parsed,parser);
+    }
+
+    private ObjectNode append(long oid, long sid, int number, Document document) {
+        var parsed = document.parsed();
         String status = parsed.get("fragments").isEmpty() ? "FAILED"
             : parsed.get("issues").isEmpty() ? "SUCCESS" : "PARTIAL";
         long vid = db.queryForObject("""
             INSERT INTO knowledge_source_version
                 (source_id, version_no, raw_content, content_hash, parsed_content, parse_status, parser_version)
             VALUES (?, ?, ?, ?, ?::jsonb, ?, ?) RETURNING id
-            """, Long.class, sid, number, text, hash(encoded), parsed.toString(), status,
-            sql ? "pg-ddl-2" : "markdown-1");
+            """, Long.class, sid, number, document.text(), document.hash(), parsed.toString(), status,
+            document.parser());
         db.update("UPDATE knowledge_source SET current_version_id=?, updated_at=clock_timestamp() WHERE id=?", vid, sid);
         touch(oid);
         return current(oid, sid, false);

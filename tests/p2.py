@@ -58,7 +58,10 @@ class Mock(ThreadingHTTPServer):
             return int(mode), {"error": {"message": "synthetic failure"}}
 
         system, user = request["messages"]
-        if CLARIFY in system["content"]:
+        if "sections" in json.loads(user["content"]):
+            payload = {"points": [{"id": "M1", "statement": "订单需要审批",
+                                   "quote": "虚构" if mode == "bad_quote" else "需审批"}]}
+        elif CLARIFY in system["content"]:
             questions = [QUESTION]
             if mode == "zero":
                 questions = []
@@ -319,6 +322,64 @@ def run(server):
     print("PASS immutable snapshots after archive, context refusal without model calls")
 
 
+def markdown(server):
+    create = {"name": "Markdown-" + uuid4().hex, "goal": "采购订单与供应商"}
+    a = p1.O + "/" + p1.call("POST", p1.O, 201, create)["ontologyId"]
+    path = a + "/sources"
+    raw = "# 订单📎\r\n需审批\r\n# 受限\r\npassword: private-value"
+    body = {"name": "流程", "content": raw, "type": "MARKDOWN", "parseMode": "LLM"}
+    server.mode = "normal"
+    count = len(server.requests)
+    for bad in ({"type": "SQL"}, {"parseMode": "AUTO"}, {"content": "password: secret"},
+                {"content": "x" * 160000}):
+        p1.call("POST", path, 422, {**body, **bad})
+    assert len(server.requests) == count and not p1.get(path)
+    doc = p1.call("POST", path, 201, body)
+    assert len(server.requests) == count + 1
+    sent = json.loads(server.requests[-1]["messages"][1]["content"])
+    assert sent == {"sections": [{"id": "M1", "titlePath": ["订单📎"], "text": raw.split("# 受限")[0]}]}
+    source = path + "/" + doc["sourceId"]
+    sections, quotes = p1.inspect_version(source, doc, raw, "PARTIAL")
+    assert sections[0]["knowledge"] == [{"statement": "订单需要审批", "quote": "需审批"}]
+    vid = doc["current"]["versionId"]
+    versions = source + "/versions"
+    replace = {"baseVersionId": vid, "content": raw, "parseMode": "LLM"}
+    server.mode = "bad_quote"
+    p1.call("POST", versions, 422, replace, "INVALID_KNOWLEDGE")
+    server.mode = "503"
+    p1.call("POST", versions, 502, replace, "MODEL_UPSTREAM")
+    assert p1.get(source) == doc and len(p1.get(versions)) == 1
+    count = len(server.requests)
+    newer = p1.call("POST", versions, 201, dict(replace, parseMode="STATIC"))
+    assert newer["current"]["parserVersion"] == "markdown-1"
+    p1.call("POST", versions, 409, replace, "VERSION_CONFLICT")
+    assert len(server.requests) == count
+    server.mode = "block"
+    server.entered.clear()
+    server.release.clear()
+    base = newer["current"]["versionId"]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(p1.call, "POST", versions, 409, dict(replace, baseVersionId=base), "VERSION_CONFLICT")
+        try:
+            assert server.entered.wait(10)
+            winning = p1.call("POST", versions, 201, {"baseVersionId": base, "content": raw})
+        finally:
+            server.release.set()
+        pending.result()
+    assert p1.get(source) == winning
+    server.mode = "normal"
+    latest = p1.call("POST", versions, 201, dict(replace, baseVersionId=winning["current"]["versionId"]))
+    assert latest["current"]["parserVersion"] == "markdown-llm-1"
+    assert latest["current"]["versionNo"] == 4
+    ws = dict(p1.EMPTY, sourceVersionIds=[vid], allowPartial=True)
+    saved = p1.call("PUT", a, 200, dict(create, revision=1, workspace=ws))
+    wait(a, api(a + "/runs", {"task": "GENERATE", "revision": saved["revision"]}, 202, uuid4().hex))
+    section = json.loads(server.requests[-1]["messages"][1]["content"])["fragments"][0]
+    assert section["text"] == quotes[0] and section["knowledgeHints"] == ["订单需要审批"]
+    p1.call("DELETE", a + "?revision=" + str(saved["revision"]), 204)
+    print("PASS Markdown knowledge, safe excerpts, version atomicity and generation hints")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serve", action="store_true", help="Run just the local provider mock")
@@ -333,5 +394,6 @@ if __name__ == "__main__":
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 run(server)
+                markdown(server)
             finally:
                 server.shutdown()

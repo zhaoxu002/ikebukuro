@@ -57,6 +57,7 @@ export type Fragment = {
   nullable?: boolean;
   comment?: string;
   titlePath?: string[];
+  knowledge?: { statement: string; quote: string }[];
   constraintType?: string;
   columns?: string[];
   refTable?: string;
@@ -76,6 +77,7 @@ export async function api<T>(
   method = "GET",
   body?: unknown,
   requestKey?: string,
+  timeout = 60000,
 ): Promise<T> {
   const response = await fetch("/api/v1/ontologies" + path, {
     method,
@@ -84,7 +86,7 @@ export async function api<T>(
       ...(requestKey ? { "Idempotency-Key": requestKey } : {}),
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(60000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) {
     const { findings } = await response.json().catch(() => ({}));

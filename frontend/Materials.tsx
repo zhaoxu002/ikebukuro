@@ -7,6 +7,7 @@ import {
   Input,
   Modal,
   Popconfirm,
+  Radio,
   Select,
   Spin,
   Tag,
@@ -40,27 +41,30 @@ type Props = {
 function ImportDialog({
   path,
   source,
+  original,
   close,
   done,
 }: {
   path: string;
   source?: Source;
+  original?: Version;
   close: () => void;
   done: (s: Source) => void;
 }) {
   const [name, setName] = useState(source?.name || "");
   const [type, setType] = useState(source?.type || "SQL");
-  const [content, setContent] = useState("");
+  const [content, setContent] = useState(original?.rawContent ?? "");
+  const [mode, setMode] = useState<"STATIC" | "LLM">("STATIC");
+  const smart = type === "MARKDOWN" && mode === "LLM";
   const [problem, setProblem] = useState("");
   const [reading, setReading] = useState(false);
   const save = useMutation({
-    mutationFn: () =>
-      source
-        ? api<Source>(path + "/" + source.sourceId + "/versions", "POST", {
-            baseVersionId: source.current.versionId,
-            content,
-          })
-        : api<Source>(path, "POST", { name, type, content }),
+    mutationFn: () => {
+      const url = source ? path + "/" + source.sourceId + "/versions" : path;
+      const fields = source ? { baseVersionId: source.current.versionId } : { name, type };
+      const body = { ...fields, content, ...(type === "MARKDOWN" && { parseMode: mode }) };
+      return api<Source>(url, "POST", body, undefined, smart ? 210000 : 60000);
+    },
     onSuccess: done,
   });
   const busy = reading || save.isPending;
@@ -71,6 +75,7 @@ function ImportDialog({
     try {
       if (f.size > 5242883) throw Error("文件超过 5 MiB");
       const value = decode(await f.arrayBuffer());
+      setMode("STATIC");
       setContent(value);
       if (!source) {
         setName(f.name);
@@ -86,7 +91,7 @@ function ImportDialog({
     <Modal
       open
       width={680}
-      title={source ? "替换资料 · " + name : "导入资料"}
+      title={original ? "重新解析 v" + original.versionNo + " · " + name : source ? "替换资料 · " + name : "导入资料"}
       okText={source ? "新增版本" : "导入并解析"}
       confirmLoading={save.isPending}
       okButtonProps={{
@@ -98,7 +103,7 @@ function ImportDialog({
       onOk={() => save.mutate()}
     >
       <div className="studio-form">
-        <label>
+        {!original && <label>
           选择 UTF-8 文件，或直接粘贴原文（最多 5 MiB）
           <input
             type="file"
@@ -110,7 +115,7 @@ function ImportDialog({
               e.target.value = "";
             }}
           />
-        </label>
+        </label>}
         <div className="strip">
           <Input
             placeholder="资料名称"
@@ -124,14 +129,36 @@ function ImportDialog({
             aria-label="资料类型"
             value={type}
             disabled={busy || !!source}
-            onChange={setType}
+            onChange={(value) => {
+              setMode("STATIC");
+              setType(value);
+            }}
             options={[
               { label: "SQL DDL", value: "SQL" },
               { label: "Markdown", value: "MARKDOWN" },
             ]}
           />
         </div>
+        {type === "MARKDOWN" && (
+          <>
+            <Radio.Group
+              aria-label="解析方式"
+              value={mode}
+              disabled={busy}
+              onChange={(e) => setMode(e.target.value)}
+            >
+              <Radio value="STATIC">静态解析</Radio>
+              <Radio value="LLM">智能解析（LLM）</Radio>
+            </Radio.Group>
+            {smart ? (
+              <Alert type="warning" showIcon
+                message="将把过滤后的章节发送至后端配置的 DeepSeek 服务，提取知识点并消耗模型额度。请确认资料允许外发。"
+              />
+            ) : <small>按标题整理章节，保留原文，导入时不调用模型。</small>}
+          </>
+        )}
         <Input.TextArea
+          readOnly={!!original}
           aria-label="原文"
           placeholder="粘贴原文"
           rows={10}
@@ -222,6 +249,12 @@ function Preview({ version }: { version: Version }) {
                   onClick={() => setSpan(f.span)}
                 >
                   {describe(f)}
+                  {f.knowledge?.map((point, i) => (
+                    <span key={i} style={{ display: "block" }}>
+                      AI 提取 · {point.statement}
+                      <small>原文「{point.quote}」</small>
+                    </span>
+                  ))}
                   <small>
                     {f.localId}　·　第 {f.span.startLine}–{f.span.endLine} 行
                   </small>
@@ -256,6 +289,7 @@ export default function Materials({
 }: Props) {
   const path = base + "/sources";
   const client = useQueryClient();
+  const [original, setOriginal] = useState<Version>();
   const [dialog, setDialog] = useState<Source | "new">();
   const params = new URLSearchParams(location.search);
   const [focus, setFocus] = useState(params.get("source") || "");
@@ -290,6 +324,7 @@ export default function Materials({
     );
   }
   function imported(s: Source) {
+    setOriginal(undefined);
     setDialog(undefined);
     client.setQueryData<Source[]>([path], (old) => [
       s,
@@ -355,6 +390,7 @@ export default function Materials({
               </Tag>
             </div>
             <small>
+              {s.type === "MARKDOWN" && (shown.parserVersion?.startsWith("markdown-llm-") ? "智能解析 · " : "静态解析 · ")}
               #{s.sourceId}　·　{s.type}　·　{picked ? "已选" : "最新"} v
               {shown.versionNo}　·　{shown.fragmentCount} 个片段　·　
               {shown.issueCount} 条提示
@@ -403,7 +439,11 @@ export default function Materials({
         <ImportDialog
           path={path}
           source={dialog === "new" ? undefined : dialog}
-          close={() => setDialog(undefined)}
+          original={original}
+          close={() => {
+            setOriginal(undefined);
+            setDialog(undefined);
+          }}
           done={imported}
         />
       )}
@@ -433,6 +473,18 @@ export default function Materials({
                     (x.versionId === source.current.versionId ? " · 最新" : ""),
                 }))}
               />
+              {source.type === "MARKDOWN" && (
+                <Button
+                  disabled={locked || !detail.data}
+                  onClick={() => {
+                    setOriginal(detail.data);
+                    setDialog(source);
+                    open("", "");
+                  }}
+                >
+                  重新解析
+                </Button>
+              )}
               <Button
                 type="primary"
                 disabled={

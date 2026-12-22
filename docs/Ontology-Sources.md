@@ -6,7 +6,7 @@
 
 ## 1　一次建模的边界
 
-文件选择与粘贴共用 UTF-8 JSON 接口。前端读取文本，后端静态解析并保留原文。用户选择具体版本，提交目标和已回答的问题。服务端一次打包全部入选材料，调用一次 DeepSeek，校验结果后用 Jena 生成 TTL。导入和估算不调用 LLM。没有 RAG、分批融合或中间业务知识表。
+文件选择与粘贴共用 UTF-8 JSON 接口。前端读取文本，后端静态解析并保留原文。用户选择具体版本，提交目标和已回答的问题。服务端一次打包全部入选材料，调用一次 DeepSeek，校验结果后用 Jena 生成 TTL。静态导入和估算不调用 LLM。没有 RAG、分批融合或中间业务知识表。
 
 | 数据 | PostgreSQL 存储 | 约束 |
 |---|---|---|
@@ -18,6 +18,12 @@
 表中列出与资料相关的四个对象。SQL 同时包含 ontology、feedback 及对应外键。原型的文件存储适配器直接读写 PG text，保留解码后的内容，不保证还原文件编码或 BOM。
 
 ## 2　资料解析
+
+新建与追加版本均接受可选的 parseMode，省略时为 STATIC。SQL 仅支持 STATIC。Markdown 的 LLM 模式先执行相同的章节划分和敏感内容过滤，再将通过过滤的章节 ID、标题路径及原文一次发送到后端配置的 DeepSeek 服务。请求按现有上下文预算校验，输出最多 8192 tokens，受部署上限约束。过滤不能保证脱敏，请先确认资料允许外发。
+
+智能解析成功后 parserVersion 为 markdown-llm-1。章节可附带 knowledge 数组，statement 为模型归纳的知识点，quote 必须逐字匹配同一章节的连续原文。后续建模以 knowledgeHints 传入陈述，仍以原文章节作为证据。摘录匹配不保证陈述正确或覆盖完整。重新解析会按原文追加新版本，不更改工作区选材。
+
+无安全章节、超出预算、模型未配置或没有合规知识点返回 422。模型限流、连接失败和超时分别返回 429、502、504。这些错误不创建版本，不自动重试。调用期间若版本已变化或有建模任务开始，写入时会重新检查并可能返回 409，模型调用仍可能计费。
 
 默认单份上限 5 MiB，按清除开头 UTF-8 BOM 后的 UTF-8 字节数计算。拒绝 NUL、非法编码和纯空白。保留换行、缩进和 Unicode 原貌。contentHash 为存储文本 UTF-8 的 SHA-256 小写十六进制。SQL 方言与应用数据库独立，第一版默认解析 PostgreSQL DDL；其他方言支持范围按实际样本验证。parserVersion 包含解析器、方言、策略版本。pg-ddl-2 支持列默认值中的无参函数调用，如 DEFAULT now()。解析仅提取结构，不运行函数。历史解析结果保持原样，需重新解析时请上传新版本。
 
@@ -43,11 +49,11 @@ parsed_content 统一为 Parsed。以下示例对应原文 `CREATE TABLE orders 
 同一版本 localId 唯一，区间允许合理嵌套。多个语句分别记录证据。独立注释不拼接成虚假的连续原文。跳过 INSERT、凭据及无法判定安全的片段，记录 Issue；若父片段覆盖敏感内容也必须排除或缩小范围。文档、注释均当作数据，不能改变系统指令。不得将未经筛选的整份原文追加给模型。
 
 - SUCCESS 有可用片段且无遗漏。PARTIAL 有可用片段和警告，须显式传 allowPartial=true。FAILED 无可用片段，保留原文和错误，禁止入选。
-- 新建和替换同步解析。有效文本即使解析失败也返回 201，当前指针指向最新上传版本，界面可改选之前可用的版本。整个流程不生成业务实体或自动确认事实。
+- 新建和替换同步解析。静态解析的有效文本即使解析失败也返回 201，当前指针指向最新上传版本，界面可改选之前可用的版本。整个流程不生成业务实体或自动确认事实。
 
 ## 3　正式 API 与联调
 
-路径前缀 /api/v1/ontologies/{ontologyId}。请求和响应统一 UTF-8 JSON。禁止重复键、未知字段、null 和隐式转换。非法 JSON 返回 400，超大 413，语义校验失败 422，版本冲突 409，越权和不可见资源统一 404，内部错误 500。错误对象仅含 findings 数组，path 为 JSON Pointer，禁止返回内部堆栈。POST /sources 和 POST /sources/{sourceId}/versions 解析成功与否均返回 201 Source，按 current.parseStatus 展示。详情、历史、归档和所有正式字段见 OpenAPI。下列示例按顺序使用不同类型的 revision。
+路径前缀 /api/v1/ontologies/{ontologyId}。请求和响应统一 UTF-8 JSON。禁止重复键、未知字段、null 和隐式转换。非法 JSON 返回 400，超大 413，语义校验失败 422，版本冲突 409，越权和不可见资源统一 404，内部错误 500。错误对象仅含 findings 数组，path 为 JSON Pointer，禁止返回内部堆栈。POST /sources 和 POST /sources/{sourceId}/versions 在静态解析时无论成功与否均返回 201 Source，按 current.parseStatus 展示。详情、历史、归档和所有正式字段见 OpenAPI。下列示例按顺序使用不同类型的 revision。
 
 1. POST /api/v1/ontologies 创建本体，假设返回 ontologyId=7、revision=1。
 2. POST /sources 上传 orders.sql，返回 sourceId=9、current.versionId=41。上传不自动选中。UI 勾选后 PUT 保存。

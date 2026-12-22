@@ -100,6 +100,13 @@ class Inputs {
         return snap;
     }
 
+    ObjectNode extractionRequest(String system,ObjectNode input) {
+        var payload=InputsPrompt.chat(model,system,Math.min(8192,outputLimit),input);
+        if (!budget(payload).path("fits").asBoolean())
+            throw fail(422,"CONTEXT_LIMIT","/content","超出智能解析上下文，请拆分文档或选择静态解析");
+        return JsonNodeFactory.instance.objectNode().set("payload",payload);
+    }
+
     ObjectNode budget(ObjectNode body) {
         long bytes=body.toString().getBytes(UTF_8).length;
         int reserved=body.get("max_tokens").intValue();
@@ -156,7 +163,13 @@ class Inputs {
                 var span=f.required("span");
                 var section=target.addObject().put("id",key).put("kind",kind)
                     .put("text",raw.substring(span.required("start").intValue(),span.required("end").intValue()));
-                if (kind.equals("SECTION")) section.set("titlePath",f.required("titlePath"));
+                if (kind.equals("SECTION")) {
+                    section.set("titlePath",f.required("titlePath"));
+                    if (f.has("knowledge")) {
+                        var hints=section.putArray("knowledgeHints");
+                        for (var point:f.get("knowledge")) hints.add(point.required("statement"));
+                    }
+                }
                 continue;
             }
             String table=f.required("table").asText();

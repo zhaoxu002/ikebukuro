@@ -37,6 +37,7 @@ final class InputsPrompt {
         throws IOException {
         return String.join("\n",common,read("prompts/"+task+".md"),
             "本次可引用的短 ID 只来自用户消息 goal、fragments（含 items）和 answers 的 id 字段。",
+            "章节的 knowledgeHints 是模型生成的待核实提示，不能用作证据。请核对 text 原文，仅引用原文章节的 id。",
             "输出 JSON Schema",schema(models,name).toString(),
             "以下示例仅说明格式，示例中的证据 ID 不属于本次输入。",read("fixtures/"+fixture+".json"));
     }
@@ -71,12 +72,16 @@ final class InputsPrompt {
     }
 
     ObjectNode payload(String model,String task,int output,ObjectNode input) {
+        return chat(model,messages.get(task),output,input);
+    }
+
+    static ObjectNode chat(String model,String system,int output,ObjectNode input) {
         ObjectNode body=JsonNodeFactory.instance.objectNode().put("model",model)
             .put("stream",false).put("max_tokens",output);
         body.putObject("thinking").put("type","disabled");
         body.putObject("response_format").put("type","json_object");
         var turns=body.putArray("messages");
-        turns.addObject().put("role","system").put("content",messages.get(task));
+        turns.addObject().put("role","system").put("content",system);
         turns.addObject().put("role","user").put("content",input.toString());
         return body;
     }

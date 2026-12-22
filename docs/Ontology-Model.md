@@ -240,7 +240,7 @@ p:expectedDate a owl:DatatypeProperty ;
 
 ### 5.1 任务与请求
 
-导入、预览、保存回答、编辑意见、估算和采用都不调用模型。用户选择一次操作，后端执行一次非流式请求。所有任务共用 POST O/context-estimates（200 Budget）与 POST O/runs（202 Run），两者请求体相同。提交另带 Idempotency-Key。先 PUT 保存输入，revision 指向该次保存；服务端读取持久化内容，禁止客户端另传任意目标或原文覆盖快照。
+静态导入、预览、保存回答、编辑意见、估算和采用都不调用模型。用户选择 Markdown 智能解析时，资料接口同步调用一次模型，详见 Ontology-Sources.md §2。用户选择一次操作，后端执行一次非流式请求。澄清、生成和修订任务共用 POST O/context-estimates（200 Budget）与 POST O/runs（202 Run），两者请求体相同。提交另带 Idempotency-Key。先 PUT 保存输入，revision 指向该次保存；服务端读取持久化内容，禁止客户端另传任意目标或原文覆盖快照。
 
 | task | 触发与附加输入 | 模型返回 | 成功动作 |
 |---|---|---|---|
