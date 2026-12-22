@@ -91,6 +91,7 @@ test("over-limit estimates block submission without creating a run", async () =>
     return ok(url.endsWith("/sources") ? [] : ontology);
   });
   mount();
+  fireEvent.click(await screen.findByText("下一步：澄清与生成"));
   fireEvent.click(await screen.findByText("生成初稿"));
   const submit = await screen.findByText("确认提交");
   expect(submit.closest("button")?.disabled).toBe(true);

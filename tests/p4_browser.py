@@ -69,6 +69,7 @@ with Provider() as server, sync_playwright() as p:
     page.get_by_text("已选 2 份资料").wait_for()
     oid = page.url.split("?")[0].rstrip("/").split("/")[-1]
     base = p1.O + "/" + oid
+    click("下一步：澄清与生成")
     click("生成初稿")
     click("确认提交")
     try:

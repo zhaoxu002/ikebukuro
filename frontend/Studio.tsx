@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import {
   Alert,
+  Tabs,
   Button,
   Checkbox,
   Empty,
@@ -195,6 +196,7 @@ function Editor({ path }: { path: string }) {
   });
   useGuard(!!draft);
   const o = draft || record.data;
+  const [step, setStep] = useState<string>();
   const runner = useRunner(path, record.data);
   if (!o || !sources.data)
     return record.error || sources.error ? (
@@ -226,23 +228,36 @@ function Editor({ path }: { path: string }) {
       draft.workspace.allowPartial !== record.data?.workspace.allowPartial ||
       JSON.stringify(draft.workspace.sourceVersionIds) !==
         JSON.stringify(record.data?.workspace.sourceVersionIds));
-  const modelFirst =
-    location.pathname.includes("/versions/") ||
-    (!!o.latestVersionId &&
-      !(
-        runner.run?.result &&
-        runner.run.clarificationMatches !== false &&
-        runner.run.runId !== record.data?.workspace.clarificationRunId
-      ));
-  const review =
-    o.latestVersionId || location.pathname.includes("/versions/") ? (
-      <Versions
-        path={path}
-        ontology={o}
-        disabled={disabled || !!draft}
-        runner={runner}
-      />
-    ) : null;
+  const versionLink = location.pathname.includes("/versions/");
+  const hasModel = versionLink || !!o.latestVersionId;
+  const needsBuild =
+    o.activeRunId ||
+    (!hasModel && o.lastRunId) ||
+    (runner.run?.result &&
+      runner.run.clarificationMatches !== false &&
+      runner.run.runId !== record.data?.workspace.clarificationRunId) ||
+    (runner.run?.status === "FAILED" && runner.run.task !== "REVISE");
+  const active =
+    step ??
+    (versionLink
+      ? "review"
+      : needsBuild
+        ? "build"
+        : hasModel
+          ? "review"
+          : "setup");
+  const revision =
+    runner.plan?.request.task === "REVISE" ||
+    runner.estimate.variables?.task === "REVISE";
+  const controls = (
+    <RunControls
+      runner={runner}
+      ontology={o}
+      dirty={!!draft}
+      disabled={disabled}
+      review={active === "review"}
+    />
+  );
   const questions = (
     <Answers
       path={path}
@@ -258,33 +273,24 @@ function Editor({ path }: { path: string }) {
       }}
     />
   );
-  return (
+  const setup = (
     <>
-      <div className="strip">
-        <h1>{record.data?.name}</h1>
-        <div>
-          <Tag color={draft ? "gold" : "green"}>
-            {draft ? "未保存" : "已保存"} · R{o.revision}
-          </Tag>
-          <Button
-            type="primary"
-            disabled={!draft || !o.name.trim() || !o.goal.trim() || disabled}
-            loading={save.isPending}
-            onClick={() => save.mutate(o)}
-          >
-            保存工作区
-          </Button>
-        </div>
+      <div className="strip step-guide">
+        <span>
+          {draft
+            ? "请先保存工作区，再生成初稿。"
+            : o.workspace.sourceVersionIds.length
+              ? "已选资料将与建模目标一起用于生成初稿。"
+              : "可以只用建模目标生成初稿，也可以先导入并选用资料。"}
+        </span>
+        <Button
+          type="primary"
+          disabled={!!draft || disabled}
+          onClick={() => setStep("build")}
+        >
+          下一步：澄清与生成
+        </Button>
       </div>
-      <Failure error={save.error || record.error || sources.error} />
-      <RunControls
-        runner={runner}
-        ontology={o}
-        dirty={!!draft}
-        disabled={disabled}
-      />
-      {modelFirst && review}
-      {questions}
       <div className="editor">
         <div className="sheet studio-form">
           <h2>建模设置</h2>
@@ -320,7 +326,95 @@ function Editor({ path }: { path: string }) {
           disabled={disabled}
         />
       </div>
-      {!modelFirst && review}
+    </>
+  );
+  return (
+    <>
+      <div className="strip">
+        <h1>{record.data?.name}</h1>
+        <div>
+          <Tag color={draft ? "gold" : "green"}>
+            {draft ? "未保存" : "已保存"} · R{o.revision}
+          </Tag>
+          <Button
+            type="primary"
+            disabled={!draft || !o.name.trim() || !o.goal.trim() || disabled}
+            loading={save.isPending}
+            onClick={() => save.mutate(o)}
+          >
+            保存工作区
+          </Button>
+        </div>
+      </div>
+      <Failure error={save.error || record.error || sources.error} />
+      {o.activeRunId && active === "setup" && (
+        <Alert
+          type="info"
+          message="任务运行中，工作区暂时只读。可在「澄清与生成」查看进度。"
+        />
+      )}
+      <Tabs
+        className="workflow"
+        activeKey={active}
+        onChange={setStep}
+        items={[
+          { key: "setup", label: "1 目标与资料", children: setup },
+          {
+            key: "build",
+            label: "2 澄清与生成",
+            children: (
+              <>
+                {active === "build" && controls}
+                {questions}
+                <div className="strip step-guide">
+                  <Button onClick={() => setStep("setup")}>
+                    上一步：目标与资料
+                  </Button>
+                  {hasModel ? (
+                    <Button onClick={() => setStep("review")}>
+                      查看已有版本
+                    </Button>
+                  ) : (
+                    <span>初稿生成成功后将自动进入审阅。</span>
+                  )}
+                </div>
+              </>
+            ),
+          },
+          {
+            key: "review",
+            label: "3 审阅与采用",
+            disabled: !hasModel,
+            children: hasModel && (
+              <>
+                <div className="strip step-guide">
+                  <span>
+                    {draft
+                      ? "请先保存工作区，再采用版本或提交修订。"
+                      : "查看模型与依据，可直接采用整版，或提出意见后修订。"}
+                  </span>
+                  <Button onClick={() => setStep("build")}>
+                    返回澄清与生成
+                  </Button>
+                </div>
+                {active === "review" &&
+                  (revision ||
+                    o.activeRunId ||
+                    runner.error ||
+                    (runner.run?.task === "REVISE" &&
+                      runner.run.status === "FAILED")) &&
+                  controls}
+                <Versions
+                  path={path}
+                  ontology={o}
+                  disabled={disabled || !!draft}
+                  runner={runner}
+                />
+              </>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

@@ -136,6 +136,10 @@ const edit = async (text: string) => {
 
 test("A10: scoped inheritance note, edit, withdrawal and explicit selection", async () => {
   const { writes } = mount();
+  await screen.findByText("模型版本 #11", {}, { timeout: 5000 });
+  expect(screen.getByRole("tab", { selected: true }).textContent).toContain(
+    "审阅与采用",
+  );
   await click("层级树");
   await click("查看继承");
   await click("提意见");

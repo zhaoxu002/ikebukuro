@@ -50,9 +50,21 @@ test("workspace revision conflict keeps edits and never resubmits", async () => 
       <Studio />
     </QueryClientProvider>,
   );
-  await screen.findByText("已有新版 v2");
+  await screen.findByText("已有新版 v2", {}, { timeout: 5000 });
   const goal = screen.getByDisplayValue("旧目标");
   fireEvent.change(goal, { target: { value: "保留新目标" } });
+  expect(screen.getByRole("tab", { selected: true }).textContent).toContain(
+    "目标与资料",
+  );
+  expect(
+    screen
+      .getByText("3 审阅与采用")
+      .closest("[role=tab]")
+      ?.getAttribute("aria-disabled"),
+  ).toBe("true");
+  fireEvent.click(screen.getByText("2 澄清与生成"));
+  expect(screen.getByText("生成初稿").closest("button")?.disabled).toBe(true);
+  fireEvent.click(screen.getByText("上一步：目标与资料"));
   fireEvent.click(screen.getByText("保存工作区"));
   await screen.findByText(/操作冲突/);
   expect(screen.getByDisplayValue("保留新目标")).toBeTruthy();

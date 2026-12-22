@@ -20,6 +20,7 @@ with sync_playwright() as p:
     page.get_by_placeholder("例如，采购管理").fill("采购 P3")
     page.get_by_placeholder("希望梳理哪些业务概念和关系？").fill("采购订单与供应商")
     click("创建并打开")
+    click("下一步：澄清与生成")
     click("生成初稿")
     click("确认提交")
     page.wait_for_url("**/versions/*")

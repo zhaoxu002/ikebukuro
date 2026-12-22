@@ -247,3 +247,21 @@ body {
   text-align: left;
   padding: 6px 12px;
 }
+.studio .workflow > .ant-tabs-nav .ant-tabs-tab {
+  font-weight: 600;
+  padding: 12px 4px;
+}
+.studio .step-guide {
+  color: #4f6172;
+  margin: 4px 0 16px;
+}
+@media (max-width: 520px) {
+  .studio .workflow > .ant-tabs-nav .ant-tabs-tab {
+    font-size: 13px;
+    padding-inline: 0;
+    margin-inline-start: 0;
+  }
+  .studio .workflow > .ant-tabs-nav .ant-tabs-nav-list {
+    gap: 12px;
+  }
+}

@@ -255,10 +255,12 @@ export function RunControls({
   ontology,
   dirty,
   disabled,
+  review,
 }: {
   runner: ReturnType<typeof useRunner>;
   ontology: Ontology;
   dirty: boolean;
+  review: boolean;
   disabled: boolean;
 }) {
   const { prepare, plan, submit, run, reset, error } = runner;
@@ -267,30 +269,32 @@ export function RunControls({
   const retry = run?.task;
   return (
     <div className="sheet run-controls">
-      <div className="strip">
-        <div>
-          <h2>构建本体</h2>
-          <small>
-            {dirty
-              ? "请先保存工作区。"
-              : ontology.activeRunId
-                ? "离开页面不会中断任务。"
-                : "可直接生成，或先分析需要澄清的问题。提交前可查看用量估算。"}
-          </small>
+      {!review && (
+        <div className="strip">
+          <div>
+            <h2>构建本体</h2>
+            <small>
+              {dirty
+                ? "请先保存工作区。"
+                : ontology.activeRunId
+                  ? "离开页面不会中断任务。"
+                  : "可直接生成，或先分析需要澄清的问题。提交前可查看用量估算。"}
+            </small>
+          </div>
+          <div className="actions">
+            <Button disabled={locked} onClick={() => prepare("CLARIFY")}>
+              分析疑问
+            </Button>
+            <Button
+              disabled={locked}
+              type="primary"
+              onClick={() => prepare("GENERATE")}
+            >
+              {ontology.latestVersionId ? "重新生成初稿" : "生成初稿"}
+            </Button>
+          </div>
         </div>
-        <div className="actions">
-          <Button disabled={locked} onClick={() => prepare("CLARIFY")}>
-            分析疑问
-          </Button>
-          <Button
-            disabled={locked}
-            type="primary"
-            onClick={() => prepare("GENERATE")}
-          >
-            {ontology.latestVersionId ? "重新生成初稿" : "生成初稿"}
-          </Button>
-        </div>
-      </div>
+      )}
       {run && !run.modelVersionId && <RunMetrics run={run} />}
       {ontology.activeRunId && (
         <Alert
