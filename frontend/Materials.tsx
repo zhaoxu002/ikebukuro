@@ -352,10 +352,35 @@ export default function Materials({
     !!source && /^\d+$/.test(v),
   );
   const locked = disabled || archive.isPending;
+  const selected = new Set(workspace.sourceVersionIds);
+  const items = sources.map((s, i) => {
+    const rows = histories[i]?.data || [];
+    const picked = rows.find(x => selected.has(x.versionId));
+    const shown = picked || s.current;
+    const available = shown.parseStatus === "SUCCESS" ||
+      (shown.parseStatus === "PARTIAL" && workspace.allowPartial);
+    return { s, rows, picked, shown, available };
+  });
+  const ready = items.every(item => item.rows.length > 0);
+  const additions = items
+    .filter(item => !item.picked && item.available)
+    .map(item => item.shown.versionId);
   return (
     <div className="sheet">
       <div className="strip">
         <h2>知识资料 · {sources.length}</h2>
+        {sources.length > 0 && (
+          <Button
+            disabled={locked || !ready || !additions.length}
+            onClick={() => edit({
+              sourceVersionIds: [...workspace.sourceVersionIds, ...additions],
+              allowPartial: workspace.allowPartial,
+              decisions: [],
+            })}
+          >
+            全选可用资料
+          </Button>
+        )}
         <Button disabled={locked} onClick={() => setBatch([])}>批量导入与后台解析</Button>
         <Button disabled={locked} onClick={() => setDialog("new")}>
           导入资料
@@ -370,21 +395,13 @@ export default function Materials({
       {sources.length === 0 && (
         <Empty description="可导入 PostgreSQL DDL 或 Markdown，也可仅保存目标。" />
       )}
-      {sources.map((s, i) => {
-        const rows = histories[i]?.data || [];
-        const picked = rows.find((x) =>
-          workspace.sourceVersionIds.includes(x.versionId),
-        );
-        const shown = picked || s.current;
-        const blocked = (x: Summary) =>
-          x.parseStatus === "FAILED" ||
-          (x.parseStatus === "PARTIAL" && !workspace.allowPartial);
+      {items.map(({ s, rows, picked, shown, available }) => {
         return (
           <div key={s.sourceId} className="source">
             <div className="strip">
               <Checkbox
                 checked={!!picked}
-                disabled={locked || !rows.length || (!picked && blocked(shown))}
+                disabled={locked || !rows.length || (!picked && !available)}
                 onChange={(e) =>
                   edit(
                     choose(

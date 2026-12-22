@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import Materials from "./Materials";
 import type { Source } from "./api";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 test("Markdown reparse requires opt-in and sends the original as a new version", async () => {
   const computed = window.getComputedStyle.bind(window);
@@ -46,5 +51,42 @@ test("Markdown reparse requires opt-in and sends the original as a new version",
   fireEvent.click(screen.getByText("新增版本"));
   await screen.findByText(/未配置模型/);
   expect(posts).toEqual([{ baseVersionId: "3", content: rawContent, parseMode: "LLM" }]);
-  vi.unstubAllGlobals();
+}, 20000);
+
+test("select all keeps pinned versions and respects partial consent and read-only state", () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const sources: Source[] = (["SUCCESS", "SUCCESS", "PARTIAL", "FAILED"] as const)
+    .map((parseStatus, i) => ({
+      sourceId: String(i + 1), name: "资料" + i, type: i === 1 ? "SQL" : "MARKDOWN",
+      current: {
+        versionId: String(i + 10), versionNo: 2, parseStatus, fragmentCount: 1,
+        issueCount: 0, createdAt: "", parserVersion: "test",
+      },
+    }));
+  for (const s of sources) {
+    const rows = [s.current];
+    if (s.sourceId === "1") rows.push({ ...s.current, versionId: "7", versionNo: 1 });
+    client.setQueryData(["/7/sources/" + s.sourceId + "/versions", s.current.versionId], rows);
+  }
+  const edit = vi.fn();
+  const form = (allowPartial: boolean, disabled: boolean, sourceVersionIds = ["7"]) => (
+    <QueryClientProvider client={client}>
+      <Materials base="/7" sources={sources} dirty={false} disabled={disabled}
+        workspace={{ sourceVersionIds, allowPartial, clarificationRunId: "9",
+          decisions: [{ questionId: "Q1", state: "SKIPPED" }] }}
+        edit={edit} />
+    </QueryClientProvider>
+  );
+  const view = render(form(false, true));
+  const button = screen.getByText("全选可用资料").closest("button")!;
+  expect(button.disabled).toBe(true);
+  view.rerender(form(false, false));
+  expect(edit).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(edit).toHaveBeenCalledWith({ sourceVersionIds: ["7", "11"], allowPartial: false, decisions: [] });
+  view.rerender(form(true, false));
+  fireEvent.click(button);
+  expect(edit).toHaveBeenLastCalledWith({ sourceVersionIds: ["7", "11", "12"], allowPartial: true, decisions: [] });
+  view.rerender(form(true, false, ["7", "11", "12"]));
+  expect(button.disabled).toBe(true);
 }, 20000);

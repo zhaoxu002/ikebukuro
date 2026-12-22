@@ -317,7 +317,7 @@ function Editor({ path }: { path: string }) {
           <p>
             <small>
               已选 {o.workspace.sourceVersionIds.length}{" "}
-              份资料。上传后需手动选入版本并保存，替换文件不会改变已选版本。
+              份资料。全选会保留已选版本，并补选其他资料的可用最新版本。选好后请保存工作区。
             </small>
           </p>
         </div>
