@@ -9,7 +9,27 @@ type Item = {
   evidenceIds: string[];
 };
 type Edge = { child: string; parent: string; evidenceIds: string[] };
+type Condition = {
+  conditionText?: string;
+  when?: {property: string; op: string; value: string | boolean | number}[];
+};
+export type Rule = Condition & {
+  key: string;
+  scope: string;
+  evidenceIds: string[];
+  property?: string;
+  kind?: string;
+  min?: number;
+  max?: number;
+  actor?: string;
+  modality?: "MUST" | "MUST_NOT" | "MAY";
+  requirement?: string;
+  exceptions?: (Condition & {effect: string; evidenceIds: string[]})[];
+};
 export type Model = {
+  schemaVersion?: 2;
+  constraints?: Rule[];
+  policies?: Rule[];
   concepts: Item[];
   relations: (Item & { source: string; target: string })[];
   dataProperties: (Item & { owner: string; dataType: string })[];

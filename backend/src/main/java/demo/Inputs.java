@@ -52,7 +52,7 @@ class Inputs {
         String goal=(String)row.get("goal");
         JsonNode ws=parseJson(row.get("workspace").toString());
         var snap=JsonNodeFactory.instance.objectNode().put("namespace",(String)row.get("namespace"))
-            .put("goal",goal).put("modelName",model).put("promptVersion","v2.0").put("formatterVersion","compact-1");
+            .put("goal",goal).put("modelName",model).put("promptVersion","v2.1").put("formatterVersion","compact-1");
         snap.set("workspace",ws);
         snap.set("request",request.deepCopy());
         snap.putArray("feedback");
@@ -61,6 +61,12 @@ class Inputs {
         var input=JsonNodeFactory.instance.objectNode();
         input.putObject("goal").put("id","G1").put("text",goal);
         files(oid,ws,refs,input.putArray("fragments"));
+        var hints=snap.putObject("knowledge");
+        for(var fragment:input.get("fragments")) {
+            int n=0;
+            for(var hint:fragment.path("knowledgeHints"))
+                hints.set(fragment.get("id").asText()+"#"+n++,hint);
+        }
         var answers=snap.putArray("answers");
         var sent=input.putArray("answers");
         if (!task.equals("CLARIFY")) {

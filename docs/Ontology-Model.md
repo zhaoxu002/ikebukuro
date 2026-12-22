@@ -1,5 +1,7 @@
 # Ontology Model · 产品与工程基线 v2.0
 
+> 更新：ModelDraft v2 的规则、约束和覆盖检查取代下文 D08 与 §4 的首版限制，详见 [扩展设计](ModelDraft-v2-proposal.md)。
+
 2026-12-18 · 单用户 MVP · 设计基线，实施进度见 [P4 本地验收](P4.md)
 
 ## 0. 开工入口

@@ -1310,6 +1310,7 @@ components:
           enum:
           - ERROR
           - WARNING
+          - INFO
         code:
           $ref: '#/components/schemas/Text'
         path:
@@ -1850,6 +1851,60 @@ components:
         parent:
           $ref: '#/components/schemas/Key'
         evidenceIds: *id003
+    Predicate:
+      type: object
+      additionalProperties: false
+      required: [property, op, value]
+      properties:
+        property: {type: string}
+        op: {enum: [EQ, NE, GT, GE, LT, LE]}
+        value: {type: [string, integer, boolean]}
+    PolicyException:
+      type: object
+      additionalProperties: false
+      required: [effect, evidenceIds]
+      oneOf: [{required: [when]}, {required: [conditionText]}]
+      properties:
+        when: &conditions
+          type: array
+          items: {$ref: '#/components/schemas/Predicate'}
+        conditionText: {type: string}
+        effect: {type: string}
+        evidenceIds: &ruleIds
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: string}
+    Policy:
+      type: object
+      additionalProperties: false
+      required: [key, scope, modality, requirement, exceptions, evidenceIds]
+      oneOf: [{required: [when]}, {required: [conditionText]}]
+      properties:
+        key: {type: string}
+        scope: {type: string}
+        actor: {type: string}
+        when: *conditions
+        conditionText: {type: string}
+        modality: {enum: [MUST, MUST_NOT, MAY]}
+        requirement: {type: string}
+        exceptions:
+          type: array
+          items: {$ref: '#/components/schemas/PolicyException'}
+        evidenceIds: *ruleIds
+    Constraint:
+      type: object
+      additionalProperties: false
+      required: [key, scope, kind, property, when, evidenceIds]
+      properties:
+        kind: {enum: [COUNT]}
+        key: {type: string}
+        scope: {type: string}
+        property: {type: string}
+        when: *conditions
+        min: {type: integer, minimum: 0}
+        max: {type: integer, minimum: 0}
+        evidenceIds: *ruleIds
     ModelDraft:
       type: object
       additionalProperties: false
@@ -1858,7 +1913,18 @@ components:
       - dataProperties
       - relations
       - inheritances
+      dependentRequired:
+        schemaVersion: [constraints, policies]
+        constraints: [schemaVersion]
+        policies: [schemaVersion]
       properties:
+        schemaVersion: {const: 2}
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+        policies:
+          type: array
+          items: {$ref: '#/components/schemas/Policy'}
         concepts:
           type: array
           items:

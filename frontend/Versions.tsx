@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { Alert, Button, Checkbox, Input, Radio, Spin, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, useRead, Ontology, Fragment } from "./api";
-import { Graph, GraphLayout, Model } from "./App";
+import { Graph, GraphLayout, Model, Rule } from "./App";
 import { Failure } from "./RequestState";
 import Comparison from "./Comparison";
 import { FeedbackPanel, useFeedback } from "./Feedback";
@@ -109,7 +109,23 @@ function Citation({ base, id }: { base: string; id: string }) {
 
 function rowsFor(model: Model): Row[] {
   const names = new Map(model.concepts.map((x) => [x.key, x.label]));
+  for (const p of [...model.dataProperties,...model.relations]) names.set(p.key,p.label);
+  const name = (k:string) => names.get(k) ?? k;
+  const condition = (r: Pick<Rule,"when"|"conditionText">) =>
+    r.conditionText || r.when?.map(c => name(c.property)+" "+c.op+" "+String(c.value)).join(" 且 ") || "始终";
+  const rules = [...(model.constraints ?? []), ...(model.policies ?? [])];
   return [
+    ...rules.map(r => ({
+      key: r.key,
+      label: r.requirement ?? name(r.property!)+" 数量",
+      kind: r.modality ? "业务规则" : "约束",
+      refs: [r.scope, ...(r.actor ? [r.actor] : [])],
+      detail: name(r.scope)+" · "+condition(r)+" → "+(r.modality
+        ? (r.actor ? name(r.actor)+" " : "")+({MUST:"必须",MAY:"允许",MUST_NOT:"禁止"})[r.modality]+r.requirement
+        : name(r.property!)+" 数量 "+(r.min ?? 0)+" 至 "+(r.max ?? "不限")),
+      description: r.exceptions?.map(e=>"例外（"+condition(e)+"）"+e.effect+" ["+e.evidenceIds.join(", ")+"]").join("；"),
+      evidenceIds: [...new Set([...r.evidenceIds,...(r.exceptions??[]).flatMap(e=>e.evidenceIds)])],
+    })),
     ...model.concepts.map((x) => ({ ...x, kind: "概念", refs: [x.key] })),
     ...model.dataProperties.map((x) => ({
       ...x,
@@ -218,7 +234,7 @@ function Review({
 }) {
   const { model, turtle, findings } = preview;
   const rows = useMemo(() => rowsFor(model), [model]);
-  const [key, select] = useState(rows[0].key);
+  const [key, select] = useState(model.concepts[0].key);
   const hasFeedback = !!runner;
   const [panel, setPanel] = useState(
     hasFeedback && location.hash === "#feedback" ? "feedback" : "model",
@@ -258,7 +274,7 @@ function Review({
       (view !== "元素表" ||
         !onlyFeedback ||
         feedback.targets.has(address(x))) &&
-      [x.key, x.label, ...x.evidenceIds]
+      [x.key, x.label, x.detail, x.description, ...x.evidenceIds]
         .join(" ")
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
@@ -397,7 +413,7 @@ function Review({
                 layout={layout}
                 model={visible}
                 select={select}
-                selected={item.kind === "属性" ? item.refs[0] : key}
+                selected={["属性","约束","业务规则"].includes(item.kind) ? item.refs[0] : key}
               />
             </>
           )}

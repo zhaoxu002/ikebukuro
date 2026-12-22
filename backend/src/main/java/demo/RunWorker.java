@@ -91,7 +91,11 @@ class RunWorker {
                 var context=json.createObjectNode();
                 var fragments=context.putArray("fragments");
                 refs.fieldNames().forEachRemaining(id->fragments.addObject().put("id",id));
+                var coverage=content instanceof ObjectNode obj ? obj.remove("coverage") : null;
+                if(job.snapshot().path("promptVersion").asText().equals("v2.1")&&!content.has("schemaVersion"))
+                    throw invalid("/schemaVersion");
                 var warnings=new Validation().check(content,context);
+                reviewCoverage(job.snapshot().path("knowledge"),coverage,content,warnings);
                 var model=Codec.roundTrip(content,warnings,job.snapshot().required("namespace").asText());
                 if (job.task().equals("REVISE") && diffs.unchanged(job.oid(),
                         id(job.snapshot().at("/request/baseVersionId").asText()),job.snapshot(),model.model())) {
@@ -110,6 +114,26 @@ class RunWorker {
             error=new Finding("ERROR","RESULT_FAILED","","生成结果无法校验或保存，请检查模型配置");
         }
         finish(job,null,null,usage,error);
+    }
+
+    static void reviewCoverage(JsonNode hints,JsonNode coverage,JsonNode model,List<Finding> findings) {
+        var addresses=Rules.entries(model);
+        if(coverage!=null) {
+            if(!coverage.isObject()) throw invalid("/coverage");
+            coverage.fields().forEachRemaining(e->{
+                if(!hints.has(e.getKey())||!e.getValue().isTextual()) throw invalid("/coverage");
+            });
+        }
+        hints.fields().forEachRemaining(e->{
+            var id=e.getKey();
+            String target=coverage==null?"":coverage.path(id).asText();
+            var row=addresses.get(target);
+            var source=id.substring(0,id.lastIndexOf('#'));
+            boolean linked=row!=null && java.util.stream.StreamSupport.stream(row.path("evidenceIds").spliterator(),false).anyMatch(v->source.equals(v.asText()));
+            findings.add(new Finding(linked?"INFO":"WARNING",linked?"KNOWLEDGE_LINKED":"KNOWLEDGE_GAP",
+                "/coverage/"+id,e.getValue().asText()+" · "+(linked?"已关联 "+target+"，请核对语义":
+                    "未覆盖 "+(target.startsWith("?")?target.substring(1):""))));
+        });
     }
 
     static void checkQuestions(JsonNode root,JsonNode refs) {

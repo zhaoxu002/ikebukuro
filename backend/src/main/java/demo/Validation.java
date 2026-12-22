@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 class Validation {
-    static final List<String> GROUPS = List.of("concepts","dataProperties","relations","inheritances");
+    static final List<String> GROUPS = List.of("concepts","dataProperties","relations","inheritances","constraints","policies");
     private static final List<List<String>> REFS = List.of(List.of(),List.of("owner"),
         List.of("source","target"),List.of("child","parent"));
     private static final Set<String> TYPES = Set.of("string","boolean","integer","decimal","date","dateTime");
@@ -55,7 +55,13 @@ class Validation {
     }
 
     List<Finding> check(JsonNode model,JsonNode context) {
-        fields(model,"",GROUPS);
+        boolean v2=model.has("schemaVersion");
+        var allowed=new ArrayList<>(GROUPS.subList(0,4));
+        if(v2) {
+            allowed.add("schemaVersion");
+            allowed.addAll(Rules.GROUPS);
+        }
+        fields(model,"",allowed);
         context.get("fragments").forEach(f->evidence.add(f.get("id").asText()));
         for (int g=0;g<4;g++) {
             String group=GROUPS.get(g);
@@ -69,6 +75,7 @@ class Validation {
             int i=0;
             for (var row:model.get(group)) validate(row,g,"/"+group+"/"+i++);
         }
+        if(v2) new Rules(model,parents,concepts,evidence).check(keys);
         if (concepts.size()>1) {
             int i=0;
             for (var row:model.get("concepts")) {

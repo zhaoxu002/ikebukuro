@@ -88,18 +88,23 @@ class Diffs {
         var copy=model.deepCopy();
         for (String group:Validation.GROUPS) {
             int index=0;
-            for (var row:copy.required(group)) {
+            for (var row:copy.path(group)) {
+                var parts=new ArrayList<JsonNode>();
+                parts.add(row);
+                row.path("exceptions").forEach(parts::add);
+                for(var part:parts) {
                 var rebound=new LinkedHashSet<String>();
                 int dropped=0;
-                for (var id:row.required("evidenceIds")) {
+                for (var id:part.required("evidenceIds")) {
                     String next=reverse.get(old.get(id.asText()));
                     if (next==null) dropped++;
                     else rebound.add(next);
                 }
-                rebound.forEach(((ObjectNode)row).putArray("evidenceIds")::add);
+                rebound.forEach(((ObjectNode)part).putArray("evidenceIds")::add);
                 if (dropped>0) findings.addObject().put("severity","WARNING").put("code","EVIDENCE_DROPPED")
                     .put("path","/baseModel/"+group+"/"+index+"/evidenceIds")
                     .put("message","修订起点中有 "+dropped+" 条依据已不在本轮输入中，已移除引用");
+                }
                 index++;
             }
         }
@@ -110,7 +115,7 @@ class Diffs {
         var refs=identities(snapshot);
         var result=new HashMap<String,Map<String,Object>>();
         for (String group:Validation.GROUPS) {
-            for (var row:model.required(group)) {
+            for (var row:model.path(group)) {
                 String address=row.has("key") ? "K/"+row.get("key").asText()
                     : "I/"+row.required("child").asText()+"/"+row.required("parent").asText();
                 var fields=new HashMap<String,Object>();
@@ -119,6 +124,16 @@ class Diffs {
                 var evidence=new HashSet<Evidence>();
                 for (var id:row.required("evidenceIds")) evidence.add(Objects.requireNonNull(refs.get(id.asText())));
                 fields.put("evidenceIds",evidence);
+                if(row.has("exceptions")) {
+                    var exceptions=new ArrayList<Map<String,Object>>();
+                    for(var ex:row.get("exceptions")) {
+                        var body=(ObjectNode)ex.deepCopy();
+                        var ids=new HashSet<Evidence>();
+                        for(var id:body.remove("evidenceIds")) ids.add(Objects.requireNonNull(refs.get(id.asText())));
+                        exceptions.add(Map.of("body",body,"sources",ids));
+                    }
+                    fields.put("exceptions",exceptions);
+                }
                 result.put(address,fields);
             }
         }
