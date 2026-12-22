@@ -14,8 +14,10 @@ import { Ontology } from "./api";
 import model from "../fixtures/draft.json";
 
 vi.mock("./App", () => ({
-  Graph: ({ selected }: { selected: string }) => (
-    <div data-testid="selected">{selected}</div>
+  Graph: ({ selected, layout }: { selected: string; layout: string }) => (
+    <div data-testid="selected" data-layout={layout}>
+      {selected}
+    </div>
   ),
 }));
 const ontology: Ontology = {
@@ -33,6 +35,7 @@ const ontology: Ontology = {
 };
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   history.replaceState(null, "", "/");
@@ -90,11 +93,14 @@ test("A09 adopts only the deep-linked version without opening any evidence and k
   const click = vi
     .spyOn(HTMLAnchorElement.prototype, "click")
     .mockImplementation(() => {});
+  vi.useFakeTimers();
   vi.stubGlobal("URL", {
     createObjectURL: () => "blob:ttl",
-    revokeObjectURL: () => {},
+    revokeObjectURL: vi.fn(),
   });
   fireEvent.click(screen.getByText("下载 TTL"));
+  vi.advanceTimersByTime(1000);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:ttl");
   expect(click.mock.instances[0]).toHaveProperty("download", "ontology-12.ttl");
 });
 test("prefers the adopted model, links tree/table/graph selection and fetches evidence by version", async () => {
@@ -118,4 +124,19 @@ test("prefers the adopted model, links tree/table/graph selection and fetches ev
   expect(
     calls.some((x) => x.url.endsWith("/model-versions/11/evidence/S3")),
   ).toBe(true);
+});
+
+test("review switches panels and preserves the panorama layout", async () => {
+  show("/ontologies/7");
+  const layout = await screen.findByLabelText("节点布局");
+  for (const value of ["circle", "grid", "cose"]) {
+    fireEvent.change(layout, { target: { value } });
+    expect(screen.getByTestId("selected").dataset.layout).toBe(value);
+  }
+  fireEvent.click(screen.getByLabelText("版本比较"));
+  expect(screen.queryByTestId("selected")).toBeNull();
+  expect(screen.getByLabelText("比较起点").closest("[hidden]")).toBeNull();
+  fireEvent.click(screen.getByLabelText("模型可视化"));
+  expect(screen.getByLabelText("比较起点").closest("[hidden]")).toBeTruthy();
+  expect(screen.getByTestId("selected").dataset.layout).toBe("cose");
 });

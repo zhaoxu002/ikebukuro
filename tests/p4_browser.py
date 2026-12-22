@@ -84,6 +84,9 @@ with Provider() as server, sync_playwright() as p:
     page.wait_for_url("**/versions/*")
     first = page.url.split("/")[-1]
     print("PASS project SQL + Markdown, reload during generation")
+    for layout in ("grid", "cose", "circle"):
+        page.get_by_label("节点布局").select_option(layout)
+        page.locator(".versions .graph canvas").first.wait_for()
     click("元素表")
     page.locator(".versions tbody").get_by_text("版本", exact=True).click()
     page.locator(".versions summary").filter(has_text="S2.").first.click()
@@ -92,12 +95,14 @@ with Provider() as server, sync_playwright() as p:
     note = "版本含义不明确，请改为资料版本"
     page.get_by_placeholder("描述希望改进的内容").fill(note)
     click("保存意见")
-    page.get_by_text(note, exact=True).first.wait_for()
+    page.get_by_role("radio", name="继续改进").check()
+    page.locator("#feedback").get_by_text(note, exact=True).first.wait_for()
     click("提交意见并修订")
     click("确认提交")
     page.wait_for_url(lambda u: "/versions/" in u and not u.endswith("/" + first))
     second = page.url.split("/")[-1]
     page.reload()
+    page.get_by_role("radio", name="版本比较").check()
     page.locator(".comparison-item").filter(has_text=note).first.wait_for()
     for vid, label, tokens in [(first, "版本", 124), (second, "资料版本", 224)]:
         page.get_by_label("版本历史").select_option(vid)

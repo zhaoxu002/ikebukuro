@@ -62,6 +62,7 @@ export function useFeedback(base: string, runner?: Runner) {
 }
 
 type Props = {
+  active: boolean;
   feedback: ReturnType<typeof useFeedback>;
   labels: Map<string, string>;
   disabled: boolean;
@@ -73,6 +74,7 @@ type Props = {
 };
 
 export function FeedbackPanel({
+  active,
   feedback,
   labels,
   disabled,
@@ -100,9 +102,9 @@ export function FeedbackPanel({
   const title = (target: string) =>
     target === "MODEL" ? "整体模型" : labels.get(target) || target;
   useEffect(() => {
-    if (location.hash === "#feedback")
+    if (active && location.hash === "#feedback")
       document.getElementById("feedback")?.scrollIntoView?.();
-  }, []);
+  }, [active]);
   async function revise(retry: boolean) {
     let chosen = selected;
     if (retry && failed) {
@@ -137,7 +139,7 @@ export function FeedbackPanel({
     drafts.some((f) => f.feedbackId === fid),
   );
   return (
-    <div id="feedback" className="feedback-panel">
+    <div id="feedback" hidden={!active} className="feedback-panel">
       <div className="strip">
         <h3>继续改进 · 起点 #{id}</h3>
         <Button disabled={locked} onClick={() => open("MODEL")}>
@@ -176,13 +178,7 @@ export function FeedbackPanel({
               <Button
                 type="link"
                 size="small"
-                onClick={() => {
-                  locate(f.target);
-                  document
-                    .getElementById("model-review")
-                    ?.querySelector(".review-grid")
-                    ?.scrollIntoView?.();
-                }}
+                onClick={() => locate(f.target)}
               >
                 {title(f.target)}
               </Button>

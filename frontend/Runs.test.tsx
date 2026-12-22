@@ -75,6 +75,8 @@ test("resend after a transport failure uses the same key, subsequent attempts us
   expect(keys[2]).not.toEqual(keys[0]);
 });
 test("over-limit estimates block submission without creating a run", async () => {
+  const computed = window.getComputedStyle.bind(window);
+  vi.stubGlobal("getComputedStyle", (el: Element) => computed(el));
   const writes: string[] = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (init.method === "POST") {
@@ -95,6 +97,9 @@ test("over-limit estimates block submission without creating a run", async () =>
   fireEvent.click(await screen.findByText("生成初稿"));
   const submit = await screen.findByText("确认提交");
   expect(submit.closest("button")?.disabled).toBe(true);
+  expect(screen.getByRole("dialog").textContent).toContain("超过预算");
+  fireEvent.click(screen.getByText(/^取\s*消$/));
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(writes).toEqual(["/api/v1/ontologies/7/context-estimates"]);
 });
 test("completed clarification restores questions and saves explicit answers", async () => {

@@ -140,6 +140,9 @@ test("A10: scoped inheritance note, edit, withdrawal and explicit selection", as
   expect(screen.getByRole("tab", { selected: true }).textContent).toContain(
     "审阅与采用",
   );
+  fireEvent.click(await screen.findByText("版本比较"));
+  expect(screen.getByText(/目前只有一个版本/)).toBeTruthy();
+  fireEvent.click(screen.getByText("模型可视化"));
   await click("层级树");
   await click("查看继承");
   await click("提意见");
@@ -149,6 +152,7 @@ test("A10: scoped inheritance note, edit, withdrawal and explicit selection", as
     text: "请复核继承",
   });
   expect(screen.queryByText("历史意见")).toBeNull();
+  fireEvent.click(screen.getByText("继续改进"));
   fireEvent.click(screen.getAllByText(/^编\s*辑$/)[0]);
   await edit("新名称");
   expect(writes[1].body).toEqual({ revision: 1, text: "新名称" });
@@ -166,14 +170,18 @@ test("A10: scoped inheritance note, edit, withdrawal and explicit selection", as
     feedback: [{ feedbackId: "7", revision: 1 }],
   });
   expect(writes[4].body).toEqual(writes[3].body);
-});
+}, 20000);
 
 test("A12: retry refreshes released revisions and keeps unselected drafts out", async () => {
   const { notes, writes } = mount(true);
+  fireEvent.click(await screen.findByText("继续改进"));
   await screen.findByText("重试修订");
   notes[0].revision = 3;
   await click("重试修订");
   await screen.findByText("确认提交");
   expect(writes[0].body.feedback).toEqual([{ feedbackId: "4", revision: 3 }]);
-  expect(screen.getByText("下载 TTL")).toBeTruthy();
+  expect(screen.getByRole("dialog").textContent).toContain("修订版本 #11");
+  fireEvent.click(screen.getByText(/^取\s*消$/));
+  fireEvent.click(screen.getByText("模型可视化"));
+  expect(screen.getByText("下载 TTL").closest("[hidden]")).toBeNull();
 });

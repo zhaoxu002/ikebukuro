@@ -206,6 +206,9 @@ body {
 .studio .editor {
   margin: 20px 0;
 }
+.studio .run-controls:empty {
+  display: none;
+}
 .studio .run-controls .ant-alert {
   margin: 16px 0 0;
 }
@@ -213,7 +216,6 @@ body {
   gap: 10px;
   margin: 0;
 }
-.studio .budget,
 .studio .quote {
   padding: 16px;
   background: #f4f7fa;
@@ -230,8 +232,7 @@ body {
   border-top: 1px solid #e2e8ee;
   margin-top: 14px;
 }
-.studio .question p,
-.studio .budget p {
+.studio .question p {
   color: #4f6172;
   margin: 6px 0 12px;
 }

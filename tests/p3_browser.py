@@ -35,10 +35,12 @@ with sync_playwright() as p:
     click("保存意见")
     page.get_by_text(note, exact=True).first.wait_for()
     page.reload()
-    page.get_by_text(note, exact=True).first.wait_for()
+    page.get_by_role("radio", name="继续改进").check()
+    page.locator("#feedback").get_by_text(note, exact=True).first.wait_for()
     click("提交意见并修订")
     click("确认提交")
     page.wait_for_url(lambda url: "/versions/" in url and url != original)
+    page.get_by_role("radio", name="版本比较").check()
     change = page.locator(".comparison-item").filter(has_text=note).first
     change.wait_for()
     assert "采购订单" in change.inner_text() and "采购单" in change.inner_text()

@@ -66,11 +66,15 @@ export function elements(m: Model) {
   ];
 }
 
+export type GraphLayout = "circle" | "grid" | "cose";
+
 export function Graph({
+  layout = "circle",
   model,
   select,
   selected,
 }: {
+  layout?: GraphLayout;
   selected?: string;
   model: Model;
   select: (id: string) => void;
@@ -81,7 +85,15 @@ export function Graph({
     const cy = cytoscape({
       container: ref.current!,
       elements: elements(model),
-      layout: { name: "circle", padding: 55 },
+      layout:
+        layout === "cose"
+          ? {
+              name: "cose",
+              animate: false,
+              padding: 55,
+              idealEdgeLength: () => 120,
+            }
+          : { name: layout, padding: 55, avoidOverlap: true },
       style: [
         {
           selector: "node",
@@ -136,7 +148,7 @@ export function Graph({
       resize.disconnect();
       cy.destroy();
     };
-  }, [model, select]);
+  }, [model, select, layout]);
   useEffect(() => {
     const cy = instance.current;
     if (cy && selected) {
@@ -147,7 +159,7 @@ export function Graph({
         cy.center(target);
       }
     }
-  }, [model, selected]);
+  }, [model, selected, layout]);
   return <div className="graph" ref={ref} />;
 }
 

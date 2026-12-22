@@ -1,6 +1,15 @@
 .studio .versions {
   margin: 20px 0;
 }
+.versions .review-switch {
+  margin: 14px 0 4px;
+}
+@media (max-width: 480px) {
+  .versions .review-switch .ant-radio-button-wrapper {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+}
 .versions .review-bar {
   display: flex;
   align-items: center;

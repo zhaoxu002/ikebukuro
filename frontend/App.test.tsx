@@ -36,7 +36,7 @@ test("business nodes, evidence and last successful export on failure", async () 
   );
   render(<App />);
   await screen.findByText(context.goal);
-  const generate = screen.getByRole("button", { name: "生成样例草稿" });
+  const generate = await screen.findByRole("button", { name: "生成样例草稿" });
   await waitFor(() => expect(generate.classList.contains("ant-btn-loading")).toBe(false));
   fireEvent.click(generate);
   await screen.findByText(/预计交付日期 · date/);

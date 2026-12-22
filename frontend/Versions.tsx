@@ -1,8 +1,8 @@
-import React, { useState, useMemo } from "react";
-import { Alert, Button, Checkbox, Input, Spin, Tag } from "antd";
+import React, { useState, useMemo, useEffect } from "react";
+import { Alert, Button, Checkbox, Input, Radio, Spin, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, useRead, Ontology, Fragment } from "./api";
-import { Graph, Model } from "./App";
+import { Graph, GraphLayout, Model } from "./App";
 import { Failure } from "./RequestState";
 import Comparison from "./Comparison";
 import { FeedbackPanel, useFeedback } from "./Feedback";
@@ -200,6 +200,7 @@ function Hierarchy({
 }
 
 function Review({
+  comparison,
   preview,
   base,
   runner,
@@ -207,6 +208,7 @@ function Review({
   revision,
   needsReview,
 }: {
+  comparison: React.ReactNode;
   preview: Preview;
   base: string;
   runner?: Runner;
@@ -217,6 +219,29 @@ function Review({
   const { model, turtle, findings } = preview;
   const rows = useMemo(() => rowsFor(model), [model]);
   const [key, select] = useState(rows[0].key);
+  const hasFeedback = !!runner;
+  const [panel, setPanel] = useState(
+    hasFeedback && location.hash === "#feedback" ? "feedback" : "model",
+  );
+  useEffect(() => {
+    if (!hasFeedback) return;
+    const followLink = () => {
+      if (location.hash === "#feedback") setPanel("feedback");
+    };
+    window.addEventListener("hashchange", followLink);
+    return () => window.removeEventListener("hashchange", followLink);
+  }, [hasFeedback]);
+  const switchPanel = (next: string) => {
+    if (next !== "feedback" && location.hash === "#feedback") {
+      window.history.replaceState(
+        history.state,
+        "",
+        location.pathname + location.search,
+      );
+    }
+    setPanel(next);
+  };
+  const [layout, setLayout] = useState<GraphLayout>("circle");
   const [view, setView] = useState("全景图");
   const [search, setSearch] = useState("");
   const [local, setLocal] = useState(false);
@@ -270,12 +295,13 @@ function Review({
         : r.kind === "概念" && item.refs.includes(r.key)),
   );
   const locate = (id: string) => {
+    switchPanel("model");
     select(id);
     setSearch("");
     setRelation("");
     setView("全景图");
   };
-  return (
+  const visualization = (
     <>
       <div className="review-bar">
         {["全景图", "层级树", "元素表", "Turtle"].map((tab) => (
@@ -334,9 +360,18 @@ function Review({
       )}
       <div className="review-grid">
         <div>
-          {view === "全景图" && (
+          {panel === "model" && view === "全景图" && (
             <>
               <div className="review-bar">
+                <select
+                  aria-label="节点布局"
+                  value={layout}
+                  onChange={(e) => setLayout(e.target.value as GraphLayout)}
+                >
+                  <option value="circle">环形布局</option>
+                  <option value="grid">网格布局</option>
+                  <option value="cose">力导向布局</option>
+                </select>
                 <select
                   value={relation}
                   aria-label="关系筛选"
@@ -359,6 +394,7 @@ function Review({
                 </small>
               </div>
               <Graph
+                layout={layout}
                 model={visible}
                 select={select}
                 selected={item.kind === "属性" ? item.refs[0] : key}
@@ -452,8 +488,26 @@ function Review({
           ))}
         </aside>
       </div>
+    </>
+  );
+  return (
+    <>
+      <Radio.Group
+        className="review-switch"
+        aria-label="审阅模块"
+        value={panel}
+        onChange={(e) => switchPanel(e.target.value)}
+        buttonStyle="solid"
+      >
+        <Radio.Button value="compare">版本比较</Radio.Button>
+        <Radio.Button value="model">模型可视化</Radio.Button>
+        {runner && <Radio.Button value="feedback">继续改进</Radio.Button>}
+      </Radio.Group>
+      <div hidden={panel !== "compare"}>{comparison}</div>
+      <div hidden={panel !== "model"}>{visualization}</div>
       {runner && (
         <FeedbackPanel
+          active={panel === "feedback"}
           feedback={feedback}
           labels={labels}
           disabled={disabled}
@@ -461,7 +515,14 @@ function Review({
           id={preview.modelVersionId}
           revision={revision}
           needsReview={needsReview}
-          locate={(target) => locate(target.slice(2))}
+          locate={(target) => {
+            locate(target.slice(2));
+            requestAnimationFrame(() =>
+              document
+                .querySelector(".review-switch")
+                ?.scrollIntoView?.({ block: "nearest" }),
+            );
+          }}
         />
       )}
     </>
@@ -553,15 +614,21 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
       {chosen?.needsReview && (
         <Alert type="warning" message="建模输入已变化，请复查此版本。" />
       )}
-      <Comparison
-        key={"diff-" + base}
-        path={path}
-        id={id}
-        versions={history.data || []}
-      />
       {preview.isLoading && <Spin />}
       {preview.data && (
         <Review
+          comparison={
+            history.isLoading ? (
+              <Spin />
+            ) : (
+              history.data &&
+              (history.data.length < 2 ? (
+                <p>目前只有一个版本，生成新版本后即可比较。</p>
+              ) : (
+                <Comparison path={path} id={id} versions={history.data} />
+              ))
+            )
+          }
           key={base}
           base={base}
           preview={preview.data}

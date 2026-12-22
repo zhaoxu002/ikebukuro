@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Input, Spin, Tag } from "antd";
+import { Alert, Button, Input, Modal, Spin, Tag } from "antd";
 import { api, Decision, Ontology, useRead, Workspace } from "./api";
 import { Failure } from "./RequestState";
 
@@ -91,7 +91,7 @@ export function useRunner(path: string, o?: Ontology) {
       budget: await api<Budget>(path + "/context-estimates", "POST", request),
     }),
     onSuccess: (value) => setPlan(value),
-    onSettled: (_value, _error, request) => {
+    onError: (_error, request) => {
       if (request.task === "REVISE") {
         requestAnimationFrame(() =>
           document.querySelector(".run-controls")?.scrollIntoView?.(),
@@ -339,9 +339,10 @@ export function RunControls({
         <Alert type="warning" message={notes(run.findings)} />
       )}
       {plan && budget && !dirty && (
-        <div className="budget">
-          <b>
-            {plan.request.task === "REVISE"
+        <Modal
+          open
+          title={
+            plan.request.task === "REVISE"
               ? "修订版本 #" +
                 plan.request.baseVersionId +
                 " · 已选 " +
@@ -349,14 +350,33 @@ export function RunControls({
                 " 条意见"
               : plan.request.task === "CLARIFY"
                 ? "分析疑问"
-                : "生成初稿"}{" "}
-            · {budget.fits ? "预计用量" : "超过预算，请减少输入"}
-          </b>
-          <p>
-            输入 {budget.inputTokens} ＋ 预留输出 {budget.reservedOutput} /
-            上下文上限 {budget.contextLimit} tokens　·　输出上限{" "}
-            {budget.outputLimit}
-          </p>
+                : "生成初稿"
+          }
+          okText={submit.error ? "重新发送" : "确认提交"}
+          cancelText="取消"
+          okButtonProps={{ disabled: locked || !budget.fits }}
+          confirmLoading={submit.isPending}
+          onOk={() => submit.mutate(plan.request)}
+          onCancel={() => {
+            if (!submit.isPending) reset();
+          }}
+          cancelButtonProps={{ disabled: submit.isPending }}
+          closable={!submit.isPending}
+          keyboard={!submit.isPending}
+          maskClosable={false}
+        >
+          <Alert
+            showIcon
+            type={budget.fits ? "info" : "warning"}
+            message={budget.fits ? "预计用量" : "超过预算，请减少输入"}
+            description={
+              <>
+                输入 {budget.inputTokens} ＋ 预留输出 {budget.reservedOutput} /
+                上下文上限 {budget.contextLimit} tokens　·　输出上限{" "}
+                {budget.outputLimit}
+              </>
+            }
+          />
           <p>
             确认后将向模型服务发送建模目标和所选资料片段
             {plan.request.task === "REVISE"
@@ -367,20 +387,10 @@ export function RunControls({
             。请先确认资料可外发。
           </p>
           {budget.findings.length > 0 && <p>{notes(budget.findings)}</p>}
-          <Button
-            type="primary"
-            disabled={locked || !budget.fits}
-            loading={submit.isPending}
-            onClick={() => submit.mutate(plan.request)}
-          >
-            {submit.error ? "重新发送" : "确认提交"}
-          </Button>
-          <Button type="text" disabled={disabled} onClick={reset}>
-            取消
-          </Button>
-        </div>
+          <Failure error={error} />
+        </Modal>
       )}
-      <Failure error={error} />
+      {(!plan || dirty) && <Failure error={error} />}
     </div>
   );
 }
