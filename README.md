@@ -2,9 +2,15 @@
 
 已完成 [P4 本地验收](docs/P4.md)，支持查看每版用量和下载复核记录。线上模型与业务准确性尚未验证。可以直接生成本体，或先澄清问题再生成。支持在 PostgreSQL 保存工作区、资料版本、问答和候选模型，回查证据、采用历史版本和下载 TTL。首次构建需联网下载依赖。
 
-## 从 P1–P3 升级
+## 已有数据库升级
 
-沿用现有 PostgreSQL 库，无需重新建表。首次使用请先阅读下方本地启动步骤。
+**已有 P1–P4 库升级到后台解析版时，先在目标库执行一次 [Markdown-Jobs.sql](database/Markdown-Jobs.sql)，再启动新版后端。** 脚本新增 markdown_job 表和索引。空库直接按下方本地启动步骤执行完整建表脚本，跳过增量脚本。
+
+```sh
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/Markdown-Jobs.sql
+```
+
+DATABASE_URL 使用指向现有库的 PostgreSQL 连接串（postgresql:// 开头）。
 
 1. 在 backend 目录将 [.env.example](backend/.env.example) 复制为 .env。已有 .env 时直接补充配置。
 2. 填入一行 `DEEPSEEK_API_KEY=你的密钥`，无需引号。也可用同名进程环境变量覆盖。不要把密钥放入 frontend、VITE_ 变量或 Git。
@@ -16,11 +22,18 @@
 
 默认使用 https://api.deepseek.com 的 deepseek-flash。可在后端覆盖 DEEPSEEK_MODEL 和 DEEPSEEK_BASE_URL，地址不含 /chat/completions。除本地回环测试外仅支持 HTTPS。没有密钥仍可管理资料并估算预算，提交任务返回 MODEL_NOT_CONFIGURED。预算按字节保守估算，实际用量以供应商为准。
 
-## Markdown 解析方式
+## 批量导入 Markdown 与后台解析
+
+1. 在「目标与资料」点「批量导入与后台解析」，一次选择多个 .md 或 .markdown 文件。文件逐份静态保存，请等待导入进度完成。此时尚未调用模型，可以关闭弹窗，稍后再启动。
+2. 勾选要处理的最新版本，每次最多 100 份。新导入的可用文件会在额度内自动勾选。检查列表并确认资料允许外发后点「启动智能解析」。
+3. 关闭页面后后端仍逐份处理。资料列表显示排队、解析中、完成或失败，可单独重试。期间可以继续导入，建模任务需等待本体的解析队列完成。
+4. 点「查看解析结果」核对摘录，选入新版并保存工作区。未手动切换的工作区继续使用原有版本。
+
+## 单份 Markdown 解析方式
 
 在「目标与资料」导入或替换 Markdown 时，默认使用静态解析。选择「智能解析（LLM）」后，后端将过滤后的章节发送给配置的 DeepSeek 服务，消耗模型额度。仅上传允许外发的资料。智能解析保留原文，并展示知识点与原文摘录，使用前请核对。超出上下文时请拆分文档或改用静态解析。
 
-在「查看原文与版本」选择历史版本，点「重新解析」可切换方式并新增版本。要用于后续建模，请选入新版本并保存工作区。无需迁移数据库。
+在「查看原文与版本」选择历史版本，点「重新解析」可切换方式并新增版本。要用于后续建模，请选入新版本并保存工作区。
 
 ## 工程目录
 
@@ -29,8 +42,8 @@
 | AGENTS.md | 开工约束、P0 任务与交付要求 |
 | docs/Ontology-Model.md | 产品行为、任务状态、反馈、技术选型与验收 |
 | docs/Ontology-Sources.md | 文件导入、解析与历史依据 |
-| contracts/Ontology-Sources.openapi.yaml | 全部 25 个正式操作，OpenAPI 3.1。文件名沿用历史链接，接口前缀仍为 /api/v1 |
-| database/Ontology-Sources.sql | PostgreSQL 15+ 空库建表，六张表 |
+| contracts/Ontology-Sources.openapi.yaml | 全部 26 个正式操作，OpenAPI 3.1。文件名沿用历史链接，接口前缀仍为 /api/v1 |
+| database/Ontology-Sources.sql | PostgreSQL 15+ 空库建表，七张表 |
 | prompts/ | 公共约束和三个任务模板 |
 | fixtures/ | 固定采购样例、期望 RDF、澄清输出、正式请求 |
 | prototypes/Ontology-Workflow.html | 离线交互参考，内置数据与逻辑均为演示 |

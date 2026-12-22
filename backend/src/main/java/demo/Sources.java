@@ -38,7 +38,13 @@ class Sources {
         JOIN ontology o ON o.id = s.ontology_id
         WHERE o.id = ? AND o.deleted_at IS NULL AND s.deleted_at IS NULL
         """;
-    private static final String CURRENT = SUMMARY + ACTIVE + " AND v.id = s.current_version_id";
+    private static final String CURRENT = SUMMARY + """
+        , (SELECT jsonb_strip_nulls(jsonb_build_object('jobId',j.id::text,'status',j.status,
+                 'inputVersionId',j.input_id::text,'outputVersionId',j.output_id::text,'message',j.error_message))
+           FROM markdown_job j WHERE j.source_id=s.id AND (j.input_id=v.id OR j.output_id=v.id
+                OR j.status IN ('QUEUED','RUNNING'))
+           ORDER BY j.id DESC LIMIT 1) AS job
+        """ + ACTIVE + " AND v.id = s.current_version_id";
     private final Store store;
     private final JdbcTemplate db;
 
@@ -65,11 +71,13 @@ class Sources {
     }
 
     private static ObjectNode source(ResultSet rs, int index) throws SQLException {
-        return JsonNodeFactory.instance.objectNode()
+        ObjectNode result = JsonNodeFactory.instance.objectNode()
             .put("sourceId", rs.getString("source_id"))
             .put("name", rs.getString("name"))
             .put("type", rs.getString("kind"))
             .set("current", summary(rs, index));
+        if (rs.getString("job") != null) result.set("parseJob", parseJson(rs.getString("job")));
+        return result;
     }
 
     @GetMapping
@@ -198,6 +206,15 @@ class Sources {
             parser = "markdown-llm-1";
         }
         return new Document(text,hash(encoded),parsed,parser);
+    }
+
+    @Transactional
+    public long publish(long oid, long sid, long input, String text, ObjectNode parsed) {
+        store.lock(oid);
+        var source = checkBase(oid, sid, Long.toString(input));
+        var document = new Document(text, hash(text.getBytes(UTF_8)), parsed, "markdown-llm-1");
+        return id(append(oid, sid, source.at("/current/versionNo").asInt()+1, document)
+            .at("/current/versionId").asText());
     }
 
     private ObjectNode append(long oid, long sid, int number, Document document) {

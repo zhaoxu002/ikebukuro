@@ -40,7 +40,17 @@ export type Source = {
   name: string;
   type: "SQL" | "MARKDOWN";
   current: Summary;
+  parseJob?: {
+    jobId: string;
+    inputVersionId: string;
+    outputVersionId?: string;
+    status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
+    message?: string;
+  };
 };
+export function parsing(source: Source) {
+  return source.parseJob?.status === "QUEUED" || source.parseJob?.status === "RUNNING";
+}
 export type Span = {
   start: number;
   end: number;

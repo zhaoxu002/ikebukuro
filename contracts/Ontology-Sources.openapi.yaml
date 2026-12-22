@@ -4,6 +4,67 @@ info:
   version: 2.0.0
   description: 单用户原型。统一 UTF-8 JSON。业务约束见 Ontology-Model.md 和 Ontology-Sources.md。
 paths:
+  /api/v1/ontologies/{ontologyId}/markdown-jobs:
+    post:
+      operationId: queueMarkdown
+      summary: 将选中的 Markdown 当前版本加入后台解析队列
+      tags: [Sources]
+      parameters:
+      - name: ontologyId
+        required: true
+        in: path
+        schema:
+          $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkdownBatch'
+      responses:
+        '202':
+          description: 已入队，accepted 仅计入本次新增任务
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [accepted]
+                properties:
+                  accepted:
+                    type: integer
+                    minimum: 0
+                    maximum: 100
+        '400':
+          description: 请求格式错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资料不存在或已归档
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 版本已更新或建模任务进行中
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 请选择有效的 Markdown 版本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/ontologies/{ontologyId}/sources:
     get:
       operationId: listSources
@@ -1572,6 +1633,33 @@ components:
           $ref: '#/components/schemas/Text'
         parsedContent:
           $ref: '#/components/schemas/Parsed'
+    MarkdownBatch:
+      type: object
+      additionalProperties: false
+      required: [versionIds]
+      properties:
+        versionIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Id'
+    MarkdownJob:
+      type: object
+      additionalProperties: false
+      required: [jobId, inputVersionId, status]
+      properties:
+        jobId:
+          $ref: '#/components/schemas/Id'
+        inputVersionId:
+          $ref: '#/components/schemas/Id'
+        outputVersionId:
+          $ref: '#/components/schemas/Id'
+        status:
+          enum: [QUEUED, RUNNING, SUCCEEDED, FAILED]
+        message:
+          $ref: '#/components/schemas/Text'
     Source:
       type: object
       additionalProperties: false
@@ -1590,6 +1678,8 @@ components:
           enum:
           - SQL
           - MARKDOWN
+        parseJob:
+          $ref: '#/components/schemas/MarkdownJob'
         current:
           $ref: '#/components/schemas/VersionSummary'
     Budget:

@@ -74,6 +74,11 @@ class Runs {
 
     private ObjectNode prepare(long oid,ObjectNode request,boolean submit) {
         store.lock(oid);
+        if (submit && db.queryForObject("""
+            SELECT EXISTS(SELECT FROM markdown_job j JOIN knowledge_source s ON s.id=j.source_id
+                WHERE s.ontology_id=? AND s.deleted_at IS NULL AND j.status IN ('QUEUED','RUNNING'))
+            """,Boolean.class,oid))
+            throw fail(409,"PARSE_ACTIVE","","资料正在后台解析，请完成后再提交建模任务");
         return inputs.snapshot(oid,request,submit);
     }
 

@@ -16,8 +16,8 @@ import {
   PlusOutlined,
   InboxOutlined,
 } from "@ant-design/icons";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, Ontology, Source, useRead, Workspace } from "./api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, Ontology, parsing, Source, useRead, Workspace } from "./api";
 import Materials from "./Materials";
 
 import { Answers, RunControls, useRunner } from "./Runs";
@@ -184,7 +184,11 @@ function Catalog() {
 function Editor({ path }: { path: string }) {
   const client = useQueryClient();
   const record = useRead<Ontology>(path);
-  const sources = useRead<Source[]>(path + "/sources");
+  const sources = useQuery({
+    queryKey: [path + "/sources"],
+    queryFn: () => api<Source[]>(path + "/sources"),
+    refetchInterval: query => query.state.data?.some(parsing) ? 2000 : false,
+  });
   const [draft, setDraft] = useState<Ontology>();
   const save = useMutation({
     mutationFn: ({ name, goal, revision, workspace }: Ontology) =>
@@ -254,7 +258,7 @@ function Editor({ path }: { path: string }) {
       runner={runner}
       ontology={o}
       dirty={!!draft}
-      disabled={disabled}
+      disabled={disabled || sources.data.some(parsing)}
       review={active === "review"}
     />
   );
@@ -347,6 +351,9 @@ function Editor({ path }: { path: string }) {
         </div>
       </div>
       <Failure error={save.error || record.error || sources.error} />
+      {active !== "setup" && sources.data.some(parsing) && (
+        <Alert type="info" message="资料正在后台解析，完成后可提交建模任务。请在「目标与资料」查看进度并选入新版本。" />
+      )}
       {o.activeRunId && active === "setup" && (
         <Alert
           type="info"

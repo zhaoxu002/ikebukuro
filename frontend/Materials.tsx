@@ -18,6 +18,7 @@ import {
   choose,
   decode,
   Fragment,
+  parsing,
   Source,
   Span,
   Summary,
@@ -27,6 +28,11 @@ import {
 } from "./api";
 import { Failure, useGuard } from "./RequestState";
 
+import MarkdownBatch from "./MarkdownBatch";
+
+const jobs = {
+  QUEUED: "等待解析", RUNNING: "智能解析中", SUCCEEDED: "后台解析完成", FAILED: "后台解析失败",
+};
 const labels = { SUCCESS: "解析成功", PARTIAL: "部分解析", FAILED: "解析失败" };
 const colors = { SUCCESS: "green", PARTIAL: "orange", FAILED: "red" };
 type Props = {
@@ -289,6 +295,8 @@ export default function Materials({
 }: Props) {
   const path = base + "/sources";
   const client = useQueryClient();
+  const [batch, setBatch] = useState<string[]>();
+  const pending = sources.filter(parsing).length;
   const [original, setOriginal] = useState<Version>();
   const [dialog, setDialog] = useState<Source | "new">();
   const params = new URLSearchParams(location.search);
@@ -297,7 +305,7 @@ export default function Materials({
   const histories = useQueries({
     queries: sources.map((s) => {
       const url = path + "/" + s.sourceId + "/versions";
-      return { queryKey: [url], queryFn: () => api<Summary[]>(url) };
+      return { queryKey: [url, s.current.versionId], queryFn: () => api<Summary[]>(url) };
     }),
   });
   const archive = useMutation({
@@ -348,10 +356,14 @@ export default function Materials({
     <div className="sheet">
       <div className="strip">
         <h2>知识资料 · {sources.length}</h2>
+        <Button disabled={locked} onClick={() => setBatch([])}>批量导入与后台解析</Button>
         <Button disabled={locked} onClick={() => setDialog("new")}>
           导入资料
         </Button>
       </div>
+      {batch && <MarkdownBatch base={base} sources={sources} disabled={locked} initialSelection={batch} close={() => setBatch(undefined)} />}
+      {pending > 0 && <Alert type="info" showIcon
+        message={`还有 ${pending} 份资料正在排队或解析，可继续导入。解析结束后可提交建模任务。`} />}
       <Failure
         error={archive.error || histories.find((q) => q.error)?.error || null}
       />
@@ -395,6 +407,22 @@ export default function Materials({
               {shown.versionNo}　·　{shown.fragmentCount} 个片段　·　
               {shown.issueCount} 条提示
             </small>
+            {s.parseJob && (
+              <div role="status">
+                <Tag color={s.parseJob.status === "FAILED" ? "red" : parsing(s) ? "blue" : "green"}>
+                  {jobs[s.parseJob.status]}
+                </Tag>
+                {s.parseJob.message}
+                {s.parseJob.status === "FAILED" && (
+                  <Button type="link" disabled={locked} onClick={() => setBatch([s.current.versionId])}>重试智能解析</Button>
+                )}
+                {s.parseJob.status === "SUCCEEDED" && (
+                  <Button type="link" onClick={() => open(s.sourceId, s.current.versionId)}>
+                    查看解析结果 v{s.current.versionNo}
+                  </Button>
+                )}
+              </div>
+            )}
             {picked && picked.versionId !== s.current.versionId && (
               <Tag color="blue">已有新版 v{s.current.versionNo}</Tag>
             )}

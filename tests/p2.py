@@ -380,6 +380,84 @@ def markdown(server):
     print("PASS Markdown knowledge, safe excerpts, version atomicity and generation hints")
 
 
+def batch_markdown(server):
+    create = {"name": "Batch-" + uuid4().hex, "goal": "采购订单与供应商"}
+    a = p1.O + "/" + p1.call("POST", p1.O, 201, create)["ontologyId"]
+    path = a + "/sources"
+    jobs = a + "/markdown-jobs"
+    count = len(server.requests)
+
+    def add(name, kind="MARKDOWN"):
+        return p1.call("POST", path, 201, {"name": name, "type": kind, "content": "# 订单\r\n需审批"})
+
+    def status(doc, expected):
+        deadline = time.monotonic() + 15
+        while True:
+            result = p1.get(path + "/" + doc["sourceId"])
+            if result.get("parseJob", {}).get("status") == expected:
+                return result
+            assert time.monotonic() < deadline, result
+            time.sleep(.15)
+
+    first, second = add("一"), add("二")
+    one, two = [doc["current"]["versionId"] for doc in (first, second)]
+    sql = add("DDL", "SQL")
+    for invalid in ([], [one, one], [one, sql["current"]["versionId"]]):
+        api(jobs, {"versionIds": invalid}, 422)
+    assert all("parseJob" not in doc for doc in p1.get(path))
+    assert len(server.requests) == count
+    server.entered.clear()
+    server.release.clear()
+    server.mode = "block"
+    try:
+        batch = {"versionIds": [one, two]}
+        assert api(jobs, batch, 202) == {"accepted": 2}
+        assert server.entered.wait(10)
+        status(first, "RUNNING")
+        status(second, "QUEUED")
+        assert api(jobs, batch, 202) == {"accepted": 0}
+        api(a + "/runs", {"task": "GENERATE", "revision": 1}, 409, uuid4().hex, "PARSE_ACTIVE")
+        third = add("三")
+        assert third["current"]["versionNo"] == 1
+        server.mode = "bad_quote"
+    finally:
+        server.release.set()
+    success = status(first, "SUCCEEDED")
+    assert success["current"]["versionId"] == success["parseJob"]["outputVersionId"]
+    assert success["current"]["versionNo"] == 2
+    failed = status(second, "FAILED")
+    assert failed["current"] == second["current"] and failed["parseJob"]["message"]
+    assert len(server.requests) == count + 2
+    api(jobs, batch, 409, code="VERSION_CONFLICT")
+    server.mode = "normal"
+    assert api(jobs, {"versionIds": [two]}, 202)["accepted"] == 1
+    assert status(second, "SUCCEEDED")["current"]["versionNo"] == 2
+    assert len(server.requests) == count + 3
+    server.mode = "block"
+    server.entered.clear()
+    server.release.clear()
+    third_path = path + "/" + third["sourceId"]
+    old = third["current"]["versionId"]
+    try:
+        assert api(jobs, {"versionIds": [old]}, 202)["accepted"] == 1
+        assert server.entered.wait(10)
+        replacement = p1.call("POST", third_path + "/versions", 201,
+                              {"baseVersionId": old, "content": "新内容"})
+        new = replacement["current"]["versionId"]
+        api(jobs, {"versionIds": [new]}, 409, code="PARSE_ACTIVE")
+    finally:
+        server.release.set()
+    deadline = time.monotonic() + 10
+    while "parseJob" in p1.get(third_path):
+        assert time.monotonic() < deadline
+        time.sleep(.1)
+    assert p1.get(third_path)["current"]["versionId"] == new
+    assert len(p1.get(third_path + "/versions")) == 2
+    assert p1.get(a)["workspace"] == p1.EMPTY
+    p1.call("DELETE", a + "?revision=1", 204)
+    print("PASS batch opt-in, non-blocking import, duplicate suppression, isolated failure and retry")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serve", action="store_true", help="Run just the local provider mock")
@@ -395,5 +473,6 @@ if __name__ == "__main__":
             try:
                 run(server)
                 markdown(server)
+                batch_markdown(server)
             finally:
                 server.shutdown()
