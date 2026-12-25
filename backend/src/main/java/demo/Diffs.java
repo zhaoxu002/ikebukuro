@@ -23,7 +23,7 @@ class Diffs {
 
     Version load(long oid,long vid) {
         return db.query("""
-            select m.turtle, m.evidence_map, r.base_version_id, r.snapshot - 'payload' as snapshot
+            select m.turtle, m.evidence_map, r.base_version_id, r.snapshot - 'payload' - 'mergeBase' - 'turtleSource' as snapshot
             from model_version m
             join generation_run r on r.id=m.run_id and r.ontology_id=m.ontology_id
             join ontology o on o.id=m.ontology_id
@@ -63,6 +63,7 @@ class Diffs {
             var ref=entry.getValue();
             String kind=ref.required("kind").asText();
             Evidence value=switch (kind) {
+                case "TURTLE" -> new Evidence(kind,ref.required("turtleKey").asText(),null);
                 case "FILE" -> new Evidence(kind,ref.required("versionId").asText(),ref.required("localId").asText());
                 case "GOAL" -> new Evidence(kind,ref.path("goal").asText(snapshot.required("goal").asText()),null);
                 case "ANSWER" -> {

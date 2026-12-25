@@ -7,7 +7,7 @@ import { api, useRead } from "../../shared/api/client";
 import type { Decision, Ontology, Workspace } from "../../domain/contracts";
 import { Failure } from "../../shared/ui/RequestState";
 
-import { active, type Finding, type Run, type Runner } from "./useRunner";
+import { active, type ContextMode, type Finding, type Run, type Runner } from "./useRunner";
 
 function notes(findings: Finding[]) {
   return findings
@@ -106,6 +106,7 @@ export function RunControls({
   const budget = plan?.budget;
   const locked = disabled || dirty;
   const retry = run?.task;
+  const [mode, setMode] = useState<ContextMode>("AUTO");
   const [chosen, choose] = useState<string>();
   const history = useRead<{ modelVersionId: string }[]>(
     "/" + ontology.ontologyId + "/model-versions", !review && !!ontology.latestVersionId,
@@ -142,13 +143,20 @@ export function RunControls({
                 </select>
               </label>
             )}
+            {base && <label>上下文{" "}
+              <select disabled={locked} value={mode} onChange={e => { reset(); setMode(e.target.value as ContextMode); }}>
+                <option value="AUTO">自动选择</option>
+                <option value="LOCAL">局部模型</option>
+                <option value="FULL">完整模型</option>
+              </select>
+            </label>}
             {!base && <Button disabled={locked} onClick={() => prepare("CLARIFY")}>
               分析疑问
             </Button>}
             <Button
               disabled={locked}
               type="primary"
-              onClick={() => base ? prepare("INCREMENT", false, base) : prepare("GENERATE")}
+              onClick={() => base ? prepare("INCREMENT", false, base, mode) : prepare("GENERATE")}
             >
               {base ? "增量构建" : ontology.latestVersionId ? "重新生成初稿" : "生成初稿"}
             </Button>
@@ -176,8 +184,8 @@ export function RunControls({
           title={"任务 #" + run.runId + " 失败"}
           description={notes(run.findings)}
           action={
-            retry && retry !== "REVISE" ? (
-              <Button disabled={locked} onClick={() => prepare(retry, true, run.baseVersionId)}>
+            retry && retry !== "REVISE" && retry !== "IMPORT" ? (
+              <Button disabled={locked} onClick={() => prepare(retry, true, run.baseVersionId, mode)}>
                 重试
               </Button>
             ) : retry === "REVISE" && run.baseVersionId ? (
@@ -239,7 +247,7 @@ export function RunControls({
             }
           />
           <p>
-            确认后将向模型服务发送建模目标和{plan.request.task === "INCREMENT" ? "新增或更新的资料片段、起点模型、本轮明确回答及暂缓问题文本" : "所选资料片段"}
+            确认后将向模型服务发送建模目标和{plan.request.task === "INCREMENT" ? "新增或更新的资料片段、起点模型（局部时包含其余概念索引）、本轮明确回答及暂缓问题文本" : "所选资料片段"}
             {plan.request.task === "REVISE"
               ? "、已明确回答的内容、起点模型及所选意见"
               : plan.request.task === "GENERATE"

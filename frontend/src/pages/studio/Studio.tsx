@@ -22,6 +22,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, useRead } from "../../shared/api/client";
 import type { Ontology, Source, Workspace } from "../../domain/contracts";
 import { parsing } from "../../features/materials/selection";
+import TurtleImport from "../../features/materials/TurtleImport";
 import Materials from "../../features/materials/Materials";
 
 import { Answers, RunControls } from "../../features/runs/Runs";
@@ -302,7 +303,10 @@ function Editor({ path }: { path: string }) {
       </div>
       <div className={styles.editor}>
         <div className={clsx(styles.sheet, styles.studioForm)}>
-          <h2>建模设置</h2>
+          <div className={styles.strip}>
+            <h2>建模设置</h2>
+            <TurtleImport key={o.revision} path={path} revision={o.revision} disabled={!!draft || disabled} />
+          </div>
           <Inputs value={o} onEdit={change} disabled={disabled} />
           <Checkbox
             checked={o.workspace.allowPartial}

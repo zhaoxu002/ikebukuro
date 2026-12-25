@@ -8,7 +8,7 @@ root=Path(__file__).resolve().parents[1]
 api=yaml.safe_load((root/'contracts/Ontology-Sources.openapi.yaml').read_text())
 validate(api)
 ops={op['operationId']:op for path in api['paths'].values() for op in path.values()}
-assert len(ops)==sum(len(path) for path in api['paths'].values())==27
+assert len(ops)==sum(len(path) for path in api['paths'].values())==28
 def valid(name,value):
     schema={'components':api['components'],'$ref':'#/components/schemas/'+name}
     Draft202012Validator(schema).validate(value)
@@ -22,6 +22,8 @@ for req in load('requests'):
 doc=(root/'docs/Ontology-Sources.md').read_text()
 knowledge,parsed,samples=map(json.loads,re.findall(r'```json\n(.*?)```',doc,re.S))
 valid("KnowledgePoint",knowledge)
+valid("TurtleImport",{"content":"<a> <b> <c> .","revision":1,"previewOnly":True})
+valid("RunRequest",{"task":"INCREMENT","revision":1,"baseVersionId":"1","contextMode":"LOCAL"})
 valid("RunRequest",{"task":"INCREMENT","revision":1,"baseVersionId":"1"})
 valid("ModelDelta",{"questions":[],"add":{},"update":[],"evidence":[],"coverage":{},"notices":[]})
 valid('Parsed',parsed)
@@ -44,4 +46,4 @@ for kind,cls in [('concepts',OWL.Class),('dataProperties',OWL.DatatypeProperty),
             g.add((u,RDFS.range,ns[x['target']] if 'target' in x else XSD[x['dataType']]))
 for i in d['inheritances']:g.add((ns[i['child']],RDFS.subClassOf,ns[i['parent']]))
 assert len(g)==16 and isomorphic(g,Graph().parse(root/'fixtures/expected.ttl',format='turtle'))
-print('PASS: 27 operations, request examples, evidence IDs, 16 RDF triples')
+print('PASS: 28 operations, request examples, evidence IDs, 16 RDF triples')

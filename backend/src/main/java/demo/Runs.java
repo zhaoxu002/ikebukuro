@@ -47,10 +47,11 @@ class Runs {
 
     // Construct canonical objects in lexical key order. Array order is part of the request.
     static ObjectNode request(byte[] data) {
-        var n=body(data,"revision","task","baseVersionId","feedback");
+        var n=body(data,"revision","task","baseVersionId","feedback","contextMode");
         String task=n.path("task").asText();
         if (!Set.of("CLARIFY","GENERATE","REVISE","INCREMENT").contains(task)) throw invalid("/task");
         var result=JsonNodeFactory.instance.objectNode();
+        if (!task.equals("INCREMENT") && n.has("contextMode")) throw invalid("/contextMode");
         if (task.equals("REVISE")) {
             result.put("baseVersionId",reference(n,"baseVersionId",""));
             if (!n.path("feedback").isArray()) throw invalid("/feedback");
@@ -62,7 +63,12 @@ class Runs {
                     .put("revision",revision(item,path));
             }
         } else if (task.equals("INCREMENT")) {
-            fields(n,"","revision","task","baseVersionId");
+            fields(n,"","revision","task","baseVersionId","contextMode");
+            if (n.has("contextMode")) {
+                String mode=required(n,"contextMode",8);
+                if (!Set.of("AUTO","FULL","LOCAL").contains(mode)) throw invalid("/contextMode");
+                result.put("contextMode",mode);
+            }
             result.put("baseVersionId",reference(n,"baseVersionId",""));
         } else fields(n,"","revision","task");
         return result.put("revision",revision(n,"")).put("task",task);

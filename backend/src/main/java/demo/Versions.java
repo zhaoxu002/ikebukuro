@@ -28,11 +28,11 @@ class Versions {
 
     // Called inside the worker's transaction while it owns the ontology and run locks.
     @Transactional(propagation=Propagation.MANDATORY)
-    public void save(long oid,long rid,Preview preview) {
-        db.update("""
+    public long save(long oid,long rid,Preview preview) {
+        return db.queryForObject("""
             insert into model_version(ontology_id,run_id,turtle,evidence_map)
-            values (?,?,?,?::jsonb)
-            """,oid,rid,preview.turtle(),Codec.evidenceMap(preview.model()).toString());
+            values (?,?,?,?::jsonb) returning id
+            """,Long.class,oid,rid,preview.turtle(),Codec.evidenceMap(preview.model()).toString());
     }
 
     private static final String VISIBLE_MODELS="""
@@ -66,12 +66,22 @@ class Versions {
 
     @GetMapping("/model-versions/{modelVersionId}")
     public ObjectNode get(@PathVariable String ontologyId,@PathVariable String modelVersionId) {
-        return db.query("select m.id,m.run_id,m.turtle,m.evidence_map,r.findings "+VISIBLE_MODELS+" and m.id=?",
+        return db.query("select m.id,m.run_id,m.turtle,m.evidence_map,r.findings,r.snapshot->>'turtleKey' turtle_key,r.task "+VISIBLE_MODELS+" and m.id=?",
             (rs,i)->{
                 String turtle=rs.getString("turtle");
                 var result=JsonNodeFactory.instance.objectNode()
                     .put("modelVersionId",rs.getString("id")).put("runId",rs.getString("run_id"))
                     .put("turtle",turtle);
+                String sourceKey=rs.getString("turtle_key");
+                if (sourceKey!=null) {
+                    var original=original(id(ontologyId),sourceKey);
+                    String raw=original.get("turtleSource").asText();
+                    String base=original.get("baseIri").asText();
+                    result.put("turtle",rs.getString("task").equals("IMPORT")
+                        ? "@base <"+base+"> .\n"+raw
+                        : TurtleProjection.export(original,turtle));
+                    result.put("turtleOrigin",original.required("versionId").asText());
+                }
                 result.set("model",Codec.restore(turtle,parseJson(rs.getString("evidence_map"))));
                 result.set("findings",parseJson(rs.getString("findings")));
                 return result;
@@ -148,9 +158,19 @@ class Versions {
                 yield result.put("kind","ANSWER")
                     .put("quote",answer.get("question").asText()+"\n"+answer.get("answer").asText());
             }
+            case "TURTLE" -> result.put("kind","TURTLE")
+                .put("quote",original(oid,ref.required("turtleKey").asText()).required("turtleSource").asText());
             case "FILE" -> fileEvidence(oid,ref,result);
             default -> throw missing();
         };
+    }
+
+    private JsonNode original(long oid,String key) {
+        return db.query("""
+            select r.snapshot || jsonb_build_object('internal',m.turtle,'versionId',m.id::text)
+            from generation_run r join model_version m on m.ontology_id=r.ontology_id and m.run_id=r.id
+            where r.ontology_id=? and r.request_key=? and r.task='IMPORT' and r.status='SUCCEEDED'
+            """,(rs,i)->parseJson(rs.getString(1)),oid,key).stream().findFirst().orElseThrow(Store::missing);
     }
 
     private ObjectNode fileEvidence(long oid, JsonNode ref, ObjectNode result) {

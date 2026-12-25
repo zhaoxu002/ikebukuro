@@ -10,6 +10,10 @@
 
 能直接合并时生成待审阅的候选版本。遇到关键歧义时先返回问题，保存回答或跳过后再次点击「增量构建」。每次提交独立计算用量。需要从头生成时可切换至「全量构建」。详见 [增量构建范围与验收](docs/P5.md)。
 
+## 外部 TTL 与局部上下文
+
+保存工作区后，在「建模设置」点击「导入外部 TTL」，选择文件或粘贴原文。预览可编辑范围，创建候选版本。在「澄清与生成」选该版本为增量起点，加入新资料即可继续构建。上下文默认为自动选择，也可指定局部或完整模型。详见 [导入范围、数据保留与验收](docs/P6.md)。
+
 ## 已有数据库升级
 
 空库直接执行完整建表脚本，跳过以下迁移。已有库升级时，待运行中的任务结束并停止旧后端，再按顺序执行缺少的迁移。每个脚本只执行一次。
@@ -19,6 +23,8 @@
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/Markdown-Jobs.sql
 # 从 P4 升级，增加增量任务、变更集及冲突澄清支持
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/Increment.sql
+# 从 P5 升级，允许创建 TTL 导入候选
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/Turtle.sql
 ```
 
 DATABASE_URL 使用指向现有库的 PostgreSQL 连接串（postgresql:// 开头）。

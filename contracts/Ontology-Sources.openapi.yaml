@@ -4,6 +4,35 @@ info:
   version: 2.0.0
   description: 单用户原型。统一 UTF-8 JSON。业务约束见 Ontology-Model.md 和 Ontology-Sources.md。
 paths:
+  /api/v1/ontologies/{ontologyId}/model-versions/import-turtle:
+    post:
+      operationId: importTurtle
+      summary: 本地预览 Turtle 或建立独立候选版本
+      parameters:
+      - {name: ontologyId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TurtleImport'
+      responses:
+        '200':
+          description: 导入报告，保存成功时包含候选版本 ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TurtleReport'
+        '400': &importError
+          description: 导入失败，未生成候选版本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404': *importError
+        '409': *importError
+        '413': *importError
+        '422': *importError
   /api/v1/ontologies/{ontologyId}/model-versions/{modelVersionId}/validate:
     post:
       operationId: validateSample
@@ -1808,6 +1837,7 @@ components:
           - GENERATE
           - REVISE
           - INCREMENT
+          - IMPORT
         status:
           type: string
           enum:
@@ -2032,6 +2062,42 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Inheritance'
+    TurtleImport:
+      type: object
+      additionalProperties: false
+      required: [content, revision, previewOnly]
+      properties:
+        content: {$ref: '#/components/schemas/Text'}
+        baseIri: {type: string, maxLength: 2048}
+        revision: {$ref: '#/components/schemas/Pos'}
+        previewOnly: {type: boolean}
+    TurtleReport:
+      type: object
+      additionalProperties: false
+      required: [triples, baseIri, concepts, dataProperties, relations, inheritances, policies, constraints, findings]
+      properties:
+        triples: {type: integer, minimum: 1}
+        baseIri: {type: string}
+        concepts: {type: integer, minimum: 0}
+        dataProperties: {type: integer, minimum: 0}
+        relations: {type: integer, minimum: 0}
+        inheritances: {type: integer, minimum: 0}
+        policies: {type: integer, minimum: 0}
+        constraints: {type: integer, minimum: 0}
+        modelVersionId: {$ref: '#/components/schemas/Id'}
+        findings: {type: array, items: {$ref: '#/components/schemas/Finding'}}
+    RdfOnly:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, concepts, dataProperties, relations, inheritances, policies, constraints]
+      properties:
+        schemaVersion: {const: 2}
+        concepts: {const: []}
+        dataProperties: {const: []}
+        relations: {const: []}
+        inheritances: {const: []}
+        policies: {const: []}
+        constraints: {const: []}
     Preview:
       type: object
       additionalProperties: false
@@ -2047,7 +2113,10 @@ components:
         runId:
           $ref: '#/components/schemas/Id'
         model:
-          $ref: '#/components/schemas/ModelDraft'
+          oneOf:
+          - $ref: '#/components/schemas/ModelDraft'
+          - $ref: '#/components/schemas/RdfOnly'
+        turtleOrigin: {$ref: '#/components/schemas/Id'}
         turtle:
           $ref: '#/components/schemas/Text'
         findings:
@@ -2098,6 +2167,7 @@ components:
           enum:
           - GOAL
           - ANSWER
+          - TURTLE
         quote:
           $ref: '#/components/schemas/Text'
     Evidence:
@@ -2417,6 +2487,7 @@ components:
         required: [task, revision, baseVersionId]
         properties:
           task: {const: INCREMENT}
+          contextMode: {enum: [AUTO, LOCAL, FULL]}
           revision: {$ref: '#/components/schemas/Pos'}
           baseVersionId: {$ref: '#/components/schemas/Id'}
     ModelSummary:

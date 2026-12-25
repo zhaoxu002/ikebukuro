@@ -64,7 +64,7 @@ CREATE INDEX markdown_pending ON markdown_job(id) WHERE status='QUEUED';
 CREATE TABLE generation_run (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   ontology_id bigint NOT NULL REFERENCES ontology(id),
-  task text NOT NULL CHECK (task IN ('CLARIFY','GENERATE','REVISE','INCREMENT')),
+  task text NOT NULL CHECK (task IN ('CLARIFY','GENERATE','REVISE','INCREMENT','IMPORT')),
   base_version_id bigint,
   questions jsonb,
   delta jsonb,

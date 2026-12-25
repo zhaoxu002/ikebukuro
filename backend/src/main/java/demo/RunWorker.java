@@ -99,7 +99,10 @@ class RunWorker {
                     delta=content;
                     coverage=delta.path("coverage");
                     var input=parseJson(job.snapshot().at("/payload/messages/1/content").asText());
-                    content=ModelDelta.apply((ObjectNode)input.required("baseModel"),delta,refs,notes);
+                    var visible=(ObjectNode)input.required("baseModel");
+                    var full=job.snapshot().has("mergeBase") ? (ObjectNode)job.snapshot().get("mergeBase") : visible;
+                    content=ModelDelta.apply(full,delta,refs,notes,
+                        full==visible ? null : Rules.entries(visible).keySet());
                 } else {
                     coverage=content instanceof ObjectNode obj ? obj.remove("coverage") : null;
                 }

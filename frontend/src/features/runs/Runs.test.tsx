@@ -172,7 +172,8 @@ test("increment uses the adopted or explicitly selected base and supports full g
   fireEvent.change(select, { target: { value: "" } });
   expect(screen.getByText("分析疑问")).toBeTruthy();
   fireEvent.change(select, { target: { value: "9" } });
+  fireEvent.change(screen.getByRole("combobox", { name: /上下文/ }), { target: { value: "LOCAL" } });
   fireEvent.click(screen.getByText("增量构建"));
   await screen.findByText("增量构建 · 起点 #9");
-  expect(estimates).toEqual([{ task: "INCREMENT", revision: 2, baseVersionId: "9" }]);
+  expect(estimates).toEqual([{ task: "INCREMENT", revision: 2, baseVersionId: "9", contextMode: "LOCAL" }]);
 }, 15000);

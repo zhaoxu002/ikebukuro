@@ -48,6 +48,15 @@ final class ModelDelta {
     }
 
     static ObjectNode apply(ObjectNode base,JsonNode delta,JsonNode refs,List<Finding> notes) {
+        return apply(base,delta,refs,notes,null);
+    }
+
+    private static void checkVisible(Set<String> visible,String target,String op) {
+        if (visible!=null && !visible.contains(target))
+            throw fail(422,"OUTSIDE_CONTEXT","/"+op,"目标未展开，请切换到完整上下文");
+    }
+
+    static ObjectNode apply(ObjectNode base,JsonNode delta,JsonNode refs,List<Finding> notes,Set<String> visible) {
         fields(delta,"","add","update","evidence","questions","coverage","notices");
         if (!delta.path("coverage").isObject() || !delta.path("questions").isArray()
             || !delta.path("questions").isEmpty()) throw invalid("");
@@ -60,6 +69,7 @@ final class ModelDelta {
             if (!delta.path(op).isArray()) throw invalid("/"+op);
             for (var change:delta.get(op)) {
                 String target=required(change,"target",0);
+                checkVisible(visible,target,op);
                 var row=rows.get(target);
                 if (row==null) throw invalid("/"+op+"/target");
                 evidence(change,refs);
@@ -93,6 +103,7 @@ final class ModelDelta {
                 var existing=rows.get(address);
                 var value=meaning(row);
                 if (existing!=null) {
+                    checkVisible(visible,address,"add");
                     if (!addresses.contains(address) || !meaning(existing).equals(value)) throw conflict(address);
                     union(existing,row);
                     for (int i=0;i<row.path("exceptions").size();i++)

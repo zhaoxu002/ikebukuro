@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../shared/api/client";
 import type { Ontology } from "../../domain/contracts";
 
+export type ContextMode = "AUTO" | "FULL" | "LOCAL";
 type Task = "CLARIFY" | "GENERATE" | "INCREMENT";
 export type Finding = { code: string; path: string; message: string };
 type Question = {
@@ -18,7 +19,7 @@ export type Run = {
   durationMs?: number;
   usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
   runId: string;
-  task: Task | "REVISE";
+  task: Task | "REVISE" | "IMPORT";
   status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
   modelVersionId?: string;
   baseVersionId?: string;
@@ -43,7 +44,7 @@ export type RevisionRequest = {
 };
 type Request =
   | { task: "CLARIFY" | "GENERATE"; revision: number }
-  | { task: "INCREMENT"; revision: number; baseVersionId: string }
+  | { task: "INCREMENT"; revision: number; baseVersionId: string; contextMode?: ContextMode }
   | RevisionRequest;
 export type Runner = ReturnType<typeof useRunner>;
 
@@ -62,7 +63,7 @@ function pendingKey(path: string, request: Request) {
           request.baseVersionId,
           ...request.feedback.map((f) => f.feedbackId + "." + f.revision),
         ]
-      : request.task === "INCREMENT" ? [request.baseVersionId] : []),
+      : request.task === "INCREMENT" ? [request.baseVersionId, request.contextMode ?? "AUTO"] : []),
   ].join(":");
 }
 
@@ -148,13 +149,13 @@ export function useRunner(path: string, o?: Ontology) {
     estimate.reset();
     submit.reset();
   };
-  function prepare(task: Task, retryFailed = false, baseVersionId?: string) {
+  function prepare(task: Task, retryFailed = false, baseVersionId?: string, mode: ContextMode = "AUTO") {
     if (!o) return;
     reset();
     let request: Request;
     if (task === "INCREMENT") {
       if (!baseVersionId) return;
-      request = { task, revision: o.revision, baseVersionId };
+      request = { task, revision: o.revision, baseVersionId, ...(mode === "AUTO" ? {} : { contextMode: mode }) };
     } else request = { task, revision: o.revision };
     if (retryFailed) sessionStorage.removeItem(pendingKey(path, request));
     estimate.mutate(request);

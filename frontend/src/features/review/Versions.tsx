@@ -25,10 +25,11 @@ type Preview = {
   modelVersionId: string;
   model: Model;
   turtle: string;
+  turtleOrigin?: string;
   findings: { path: string; code: string; message: string }[];
 };
 type Evidence = { quote: string } & (
-  | { kind: "GOAL" | "ANSWER" }
+  | { kind: "GOAL" | "ANSWER" | "TURTLE" }
   | {
       kind: "SQL" | "MARKDOWN";
       name: string;
@@ -102,7 +103,7 @@ function Citation({ base, id }: { base: string; id: string }) {
                 " 行"
               : data.kind === "GOAL"
                 ? "建模目标"
-                : "澄清回答"}
+                : data.kind === "TURTLE" ? "导入的 Turtle 原文" : "澄清回答"}
           </small>
           <pre>{data.quote}</pre>
         </>
@@ -641,7 +642,18 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
         <Alert type="warning" title="建模输入已变化，请复查此版本。" />
       )}
       {preview.isLoading && <Spin />}
-      {preview.data && (
+      {preview.data?.turtleOrigin && (
+        <Alert type="info" title={"继承外部 TTL · 导入版本 #" + preview.data.turtleOrigin}
+          description="图谱展示可编辑部分。下载 TTL 包含保留的原始 RDF，实例校验仅覆盖可编辑模型。" />
+      )}
+      {preview.data && !preview.data.model.concepts.length && (
+        <>
+          <p>此图没有可编辑的命名类。可从此版本增量构建，添加新的概念。</p>
+          <Button onClick={() => download(preview.data!)}>下载 TTL</Button>
+          <pre className={styles.reviewScroll}>{preview.data.turtle}</pre>
+        </>
+      )}
+      {preview.data && preview.data.model.concepts.length > 0 && (
         <Review
           comparison={
             history.isLoading ? (

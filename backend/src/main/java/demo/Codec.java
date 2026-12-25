@@ -10,7 +10,7 @@ import java.io.StringWriter;
 import java.util.*;
 
 class Codec {
-    private static final String MD="urn:ikebukuro:modeldraft:2:";
+    static final String MD="urn:ikebukuro:modeldraft:2:";
     static final String NS="https://example.org/ontology/procurement#";
     private static final List<Resource> TYPES=List.of(OWL.Class,OWL.DatatypeProperty,OWL.ObjectProperty);
 

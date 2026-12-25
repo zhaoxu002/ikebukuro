@@ -105,6 +105,26 @@ class Inputs {
                 notes.addObject().put("target",note.required("target").asText()).put("text",note.required("text").asText());
         }
         var body=prompt.payload(model,task,reserved,input);
+        if (task.equals("INCREMENT")) {
+            String mode=request.path("contextMode").asText("AUTO");
+            int full=budget(body).path("inputTokens").asInt();
+            if (!mode.equals("FULL")) {
+                var local=LocalContext.narrow(input);
+                var compact=prompt.payload(model,task,reserved,local);
+                int reduced=budget(compact).path("inputTokens").asInt();
+                boolean matched=!local.at("/baseModel/concepts").isEmpty();
+                if (mode.equals("LOCAL") || (reduced<full && (matched || full+reserved>contextLimit))) {
+                    snap.set("mergeBase",input.get("baseModel"));
+                    body=compact;
+                    warnings.addObject().put("severity","INFO").put("code","LOCAL_CONTEXT").put("path","")
+                        .put("message","局部上下文包含 "+local.at("/baseModel/concepts").size()+" / "+
+                            input.at("/baseModel/concepts").size()+" 个概念详情，完整输入估算 "+full+
+                            "，本次 "+reduced+" tokens。未展开项保留在原模型中");
+                    if (!matched) warnings.addObject().put("severity","WARNING").put("code","INDEX_ONLY")
+                        .put("path","").put("message","未命中概念，仅发送索引。若需核对同义词或规则，请使用完整上下文");
+                }
+            }
+        }
         snap.set("payload",body);
         var estimate=budget(body);
         ((ArrayNode)estimate.get("findings")).addAll(warnings);
@@ -155,6 +175,7 @@ class Inputs {
     }
 
     static ObjectNode inherit(Diffs.Version base,ObjectNode snap) {
+        if (base.snapshot().has("turtleKey")) snap.set("turtleKey",base.snapshot().get("turtleKey"));
         var model=base.model().deepCopy();
         var refs=(ObjectNode)snap.required("refs");
         var answers=(ArrayNode)snap.required("answers");
