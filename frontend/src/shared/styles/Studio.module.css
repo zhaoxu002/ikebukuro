@@ -440,3 +440,13 @@
 .line {
   display: block;
 }
+
+.knowledgePoint {
+  display: block;
+  margin-top: 10px;
+}
+
+.knowledgeFilter {
+  display: block;
+  margin: 8px 0;
+}

@@ -32,9 +32,17 @@ class InputsTest {
                     {"questions":[{"questionId":"Q1","question":"省略的问题"},{"questionId":"Q2","question":"是否需要订单？"}]}
                     """));
             boolean ddl=args[1].equals(492L);
+            var parsed=ddl?SqlParser.parse(sqlText):MarkdownParser.parse(md);
+            if (!ddl) {
+                var points=((ObjectNode)parsed.at("/fragments/0")).putArray("knowledge");
+                points.addObject().put("statement","订单").put("quote","订单");
+                points.addObject().put("type","ENTITY").put("subject","紧急采购")
+                    .put("statement","紧急采购是采购活动").put("quote","紧急采购");
+                points.addObject().put("origin","TABLE").put("statement","表格补录").put("quote","采购");
+            }
             return List.of(Map.of("source_id",ddl?73L:86L,"parse_status","PARTIAL",
                 "raw_content",ddl?sqlText:md,
-                "parsed_content",ddl?SqlParser.parse(sqlText):MarkdownParser.parse(md)));
+                "parsed_content",parsed));
         }
     }
 
@@ -81,6 +89,17 @@ class InputsTest {
         assertTrue(user(snap).get("answers").isEmpty());
         assertTrue(user(snap).at("/fragments/1/text").asText().contains("紧急采购"));
         assertTrue(snap.at("/payload/messages/0/content").asText().contains("#/$defs/Question"));
+    }
+
+    @Test void structuredHintsRetainCoverageIndicesAndReadableStatements() throws Exception {
+        var snap=snapshot("GENERATE",131072,8192);
+        var hints=user(snap).at("/fragments/1/knowledgeHints");
+        assertEquals("订单",hints.get(0).asText());
+        assertEquals("ENTITY",hints.at("/1/type").asText());
+        assertEquals("TABLE",hints.at("/2/origin").asText());
+        assertEquals("订单",snap.at("/knowledge/S2.M1#0").asText());
+        assertEquals("紧急采购是采购活动",snap.at("/knowledge/S2.M1#1").asText());
+        assertEquals("表格补录",snap.at("/knowledge/S2.M1#2").asText());
     }
 
     @Test void recursiveSchemaIsClosedAndMinimal() {

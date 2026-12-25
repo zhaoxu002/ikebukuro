@@ -16,7 +16,7 @@ import {
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { api, useRead } from "../../shared/api/client";
 import { choose, decode, parsing } from "./selection";
-import type { Fragment, Source, Span, Summary, Version, Workspace } from "../../domain/contracts";
+import type { Fragment, KnowledgePoint, Source, Span, Summary, Version, Workspace } from "../../domain/contracts";
 import { Failure, useGuard } from "../../shared/ui/RequestState";
 
 import MarkdownBatch from "./MarkdownBatch";
@@ -200,7 +200,31 @@ function describe(f: Fragment) {
       .join(" ");
   return f.kind === "TABLE" ? "表定义 " + (f.comment || "") : "DDL 原文";
 }
-function Preview({ version }: { version: Version }) {
+const categories = {
+  ENTITY: ["业务实体", "blue"], RELATION: ["关系", "cyan"], RULE: ["规则", "purple"],
+  CONDITION: ["条件", "gold"], EXCEPTION: ["例外", "volcano"],
+  TABLE: ["表格补录", "default"], LEGACY: ["未分类", "default"],
+};
+function category(p: KnowledgePoint) {
+  return p.type ?? p.origin ?? "LEGACY";
+}
+function Point({ point: p }: { point: KnowledgePoint }) {
+  const [label, color] = categories[category(p)];
+  return (
+    <span className={styles.knowledgePoint}>
+      <Tag color={color}>{label}</Tag>{p.statement}
+      {p.type && <small>
+        {p.type === "RELATION" ? <>{p.subject} → {p.predicate} → {p.object}</> : <>主体 · {p.subject}</>}
+        {"condition" in p && p.condition && <><br />条件 · {p.condition}</>}
+        {p.type === "EXCEPTION" && <><br />例外情形 · {p.exception}</>}
+        {"effect" in p && <><br />结果 · {p.effect}</>}
+      </small>}
+      <small>原文「{p.quote}」</small>
+    </span>
+  );
+}
+
+export function Preview({ version }: { version: Version }) {
   const {
     parsedContent: { fragments, issues },
     rawContent,
@@ -210,8 +234,17 @@ function Preview({ version }: { version: Version }) {
   useEffect(() => {
     target.current?.scrollIntoView?.({ block: "nearest" });
   }, [span]);
+  const [filter, setFilter] = useState("");
+  const counts = new Map<string, number>();
+  let total = 0;
   const groups = new Map<string, Fragment[]>();
   for (const f of fragments) {
+    for (const point of f.knowledge ?? []) {
+      const key = category(point);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      total++;
+    }
+    if (filter && !f.knowledge?.some(p => category(p) === filter)) continue;
     const k = f.table ?? (f.kind === "SECTION" ? "文档章节" : "独立语句");
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k)!.push(f);
@@ -222,6 +255,20 @@ function Preview({ version }: { version: Version }) {
         {version.parserVersion}　·　{version.fragmentCount} 个片段　·　
         {version.issueCount} 条提示
       </small>
+      {total > 0 && (
+        <label className={styles.knowledgeFilter}>
+          知识类型 {" "}
+          <select value={filter} onChange={e => {
+            const value = e.target.value;
+            setFilter(value);
+            setSpan(fragments.find(f => !value || f.knowledge?.some(p => category(p) === value))?.span);
+          }}>
+            <option value="">全部知识点（{total}）</option>
+            {Object.entries(categories).map(([key, [label]]) => counts.has(key) &&
+              <option key={key} value={key}>{label}（{counts.get(key)}）</option>)}
+          </select>
+        </label>
+      )}
       <div className={styles.preview}>
         <div>
           {issues.map((issue, i) => (
@@ -246,12 +293,9 @@ function Preview({ version }: { version: Version }) {
                   onClick={() => setSpan(f.span)}
                 >
                   {describe(f)}
-                  {f.knowledge?.map((point, i) => (
-                    <span key={i} className={styles.line}>
-                      AI 提取 · {point.statement}
-                      <small>原文「{point.quote}」</small>
-                    </span>
-                  ))}
+                  {f.knowledge?.map((point, i) =>
+                    (!filter || category(point) === filter) && <Point key={i} point={point} />
+                  )}
                   <small>
                     {f.localId}　·　第 {f.span.startLine}–{f.span.endLine} 行
                   </small>

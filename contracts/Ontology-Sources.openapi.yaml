@@ -1504,18 +1504,51 @@ components:
           type: array
           minItems: 1
           items:
-            type: object
-            additionalProperties: false
-            required: [statement, quote]
-            properties:
-              statement:
-                type: string
-                minLength: 1
-                maxLength: 1000
-              quote:
-                type: string
-                minLength: 1
-                maxLength: 1000
+            $ref: '#/components/schemas/KnowledgePoint'
+    KnowledgeField:
+      type: string
+      minLength: 1
+      maxLength: 500
+    KnowledgePoint:
+      type: object
+      unevaluatedProperties: false
+      required: [statement, quote]
+      properties:
+        statement: {type: string, minLength: 1, maxLength: 1000}
+        quote: {type: string, minLength: 1, maxLength: 1000}
+      oneOf:
+        - description: 历史未分类知识点或表格原句补录
+          not: {required: [type]}
+          properties:
+            origin: {const: TABLE}
+        - required: [type, subject]
+          properties:
+            subject: {$ref: '#/components/schemas/KnowledgeField'}
+          oneOf:
+            - properties:
+                type: {const: ENTITY}
+            - required: [predicate, object]
+              properties:
+                type: {const: RELATION}
+                predicate: {$ref: '#/components/schemas/KnowledgeField'}
+                object: {$ref: '#/components/schemas/KnowledgeField'}
+                condition: {$ref: '#/components/schemas/KnowledgeField'}
+            - required: [effect]
+              properties:
+                type: {const: RULE}
+                condition: {$ref: '#/components/schemas/KnowledgeField'}
+                effect: {$ref: '#/components/schemas/KnowledgeField'}
+            - required: [condition, effect]
+              properties:
+                type: {const: CONDITION}
+                condition: {$ref: '#/components/schemas/KnowledgeField'}
+                effect: {$ref: '#/components/schemas/KnowledgeField'}
+            - required: [exception, effect]
+              properties:
+                type: {const: EXCEPTION}
+                exception: {$ref: '#/components/schemas/KnowledgeField'}
+                condition: {$ref: '#/components/schemas/KnowledgeField'}
+                effect: {$ref: '#/components/schemas/KnowledgeField'}
     Raw:
       type: object
       additionalProperties: false

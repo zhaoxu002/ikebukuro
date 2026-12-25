@@ -3,7 +3,7 @@ import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import Materials from "./Materials";
+import Materials, { Preview } from "./Materials";
 import type { Source } from "../../domain/contracts";
 
 afterEach(() => {
@@ -90,3 +90,28 @@ test("select all keeps pinned versions and respects partial consent and read-onl
   view.rerender(form(true, false, ["7", "11", "12"]));
   expect(button.disabled).toBe(true);
 }, 20000);
+
+test("knowledge filters retain the evidence and distinguish exceptions, supplements and legacy points", () => {
+  render(<Preview version={{
+    versionId: "4", versionNo: 3, parserVersion: "markdown-llm-3", parseStatus: "SUCCESS",
+    fragmentCount: 1, issueCount: 0, createdAt: "", rawContent: "客户提交申请。加急申请免审。",
+    parsedContent: { issues: [], fragments: [{
+      kind: "SECTION", localId: "M1", titlePath: ["申请"],
+      span: { start: 0, end: 14, startLine: 1, endLine: 1 },
+      knowledge: [
+        { type: "RELATION", subject: "客户", predicate: "提交", object: "申请", statement: "客户提交申请", quote: "客户提交申请" },
+        { type: "EXCEPTION", subject: "申请", exception: "加急", effect: "免审", statement: "加急申请无需审批", quote: "加急申请免审" },
+        { statement: "原有知识", quote: "申请" },
+        { statement: "补充知识", quote: "申请", origin: "TABLE" },
+      ],
+    }] },
+  }} />);
+  expect(screen.getByText("客户 → 提交 → 申请")).toBeTruthy();
+  expect(screen.getByText("表格补录")).toBeTruthy();
+  expect(screen.getByText("未分类")).toBeTruthy();
+  const select = screen.getByRole("combobox", { name: /知识类型/ });
+  fireEvent.change(select, { target: { value: "EXCEPTION" } });
+  expect(screen.queryByText("关系")).toBeNull();
+  expect(screen.getByText(/例外情形 · 加急/).textContent).toContain("结果 · 免审");
+  expect(screen.getByText("原文「加急申请免审」")).toBeTruthy();
+});

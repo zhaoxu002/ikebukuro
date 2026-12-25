@@ -52,6 +52,14 @@ export type Span = {
   startLine: number;
   endLine: number;
 };
+export type KnowledgePoint = { statement: string; quote: string } & (
+  | { type?: undefined; origin?: "TABLE" }
+  | { type: "ENTITY"; subject: string }
+  | { type: "RELATION"; subject: string; predicate: string; object: string; condition?: string }
+  | { type: "RULE"; subject: string; effect: string; condition?: string }
+  | { type: "CONDITION"; subject: string; condition: string; effect: string }
+  | { type: "EXCEPTION"; subject: string; exception: string; effect: string; condition?: string }
+);
 export type Fragment = {
   localId: string;
   kind: string;
@@ -62,7 +70,7 @@ export type Fragment = {
   nullable?: boolean;
   comment?: string;
   titlePath?: string[];
-  knowledge?: { statement: string; quote: string }[];
+  knowledge?: KnowledgePoint[];
   constraintType?: string;
   columns?: string[];
   refTable?: string;
