@@ -91,6 +91,7 @@ final class Rules {
             return;
         }
         require(row.path("when").isArray(),path+"/when",
+            path.contains("/exceptions/")?"例外必须提供非空 when 数组或 conditionText 文字条件":
             policy?"请提供 when 数组或 conditionText 文字条件，无条件政策用 when=[]":"约束必须提供 when 数组，无条件时用 []");
         int i=0;
         for(var c:row.get("when")) {
@@ -117,34 +118,39 @@ final class Rules {
             int i=0;
             for(var row:model.get(group)) {
                 String path="/"+group+"/"+i++;
-                String key=text(row,"key",path),scope=text(row,"scope",path);
-                require(key.matches("[A-Za-z][A-Za-z0-9_]*")&&keys.add(key),path+"/key");
-                require(concepts.contains(scope),path+"/scope");
-                sources(row,path);
-                boolean policy=group.equals("policies");
-                condition(row,scope,path,policy);
-                if(policy) {
-                    fields(row,path,"key scope when conditionText modality requirement actor exceptions evidenceIds");
-                    require(Set.of("MUST","MUST_NOT","MAY").contains(text(row,"modality",path)),
-                        path+"/modality","政策 modality 只能是 MUST、MUST_NOT 或 MAY");
-                    text(row,"requirement",path);
-                    if(row.has("actor")) require(concepts.contains(text(row,"actor",path)),
-                        path+"/actor","actor 必须引用已声明的概念 key，未指定角色时请省略该字段");
-                    require(row.path("exceptions").isArray(),path+"/exceptions",
-                        "exceptions 必须是数组，无例外时用 []，实际为"+row.path("exceptions").getNodeType());
-                    int j=0;
-                    for(var e:row.get("exceptions")) {
-                        String p=path+"/exceptions/"+j++;
-                        fields(e,p,"when conditionText effect evidenceIds");
-                        condition(e,scope,p,true);
-                        require(e.has("conditionText")||!e.path("when").isEmpty(),p+"/when","例外必须有非空条件");
-                        text(e,"effect",p);
-                        sources(e,p);
-                    }
-                } else constraint(row,scope,path);
+                checkRow(row,path,group.equals("policies"));
+                require(keys.add(row.get("key").asText()),path+"/key","标识已存在");
             }
         }
         checkCounts();
+    }
+
+    void checkRow(JsonNode row,String path,boolean policy) {
+        require(row.isObject(),path,"规则必须是对象");
+        String key=text(row,"key",path),scope=text(row,"scope",path);
+        require(key.matches("[A-Za-z][A-Za-z0-9_]*"),path+"/key","规则 key 必须以字母开头，仅含字母、数字或下划线");
+        require(concepts.contains(scope),path+"/scope","scope 必须引用已声明的概念 key");
+        sources(row,path);
+        condition(row,scope,path,policy);
+        if(policy) {
+            fields(row,path,"key scope when conditionText modality requirement actor exceptions evidenceIds");
+            require(Set.of("MUST","MUST_NOT","MAY").contains(text(row,"modality",path)),
+                path+"/modality","政策 modality 只能是 MUST、MUST_NOT 或 MAY");
+            text(row,"requirement",path);
+            if(row.has("actor")) require(concepts.contains(text(row,"actor",path)),
+                path+"/actor","actor 必须引用已声明的概念 key，未指定角色时请省略该字段");
+            require(row.path("exceptions").isArray(),path+"/exceptions",
+                "exceptions 必须是数组，无例外时用 []，实际为"+row.path("exceptions").getNodeType());
+            int j=0;
+            for(var e:row.get("exceptions")) {
+                String p=path+"/exceptions/"+j++;
+                fields(e,p,"when conditionText effect evidenceIds");
+                condition(e,scope,p,true);
+                require(e.has("conditionText")||!e.path("when").isEmpty(),p+"/when","例外必须有非空条件");
+                text(e,"effect",p);
+                sources(e,p);
+            }
+        } else constraint(row,scope,path);
     }
 
     // Intersect all unconditional and identical conditional counts inherited by a class.

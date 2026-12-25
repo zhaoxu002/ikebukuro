@@ -106,6 +106,7 @@ export function RunControls({
   const budget = plan?.budget;
   const locked = disabled || dirty;
   const retry = run?.task;
+  const pending = run?.findings.filter((f) => f.review).length ?? 0;
   const [mode, setMode] = useState<ContextMode>("AUTO");
   const [chosen, choose] = useState<string>();
   const history = useRead<{ modelVersionId: string }[]>(
@@ -205,7 +206,14 @@ export function RunControls({
         />
       )}
       {run?.status === "SUCCEEDED" && run.findings.length > 0 && (
-        <Alert type="warning" title={notes(run.findings)} />
+        pending ? (
+          <Alert
+            type="warning"
+            title={`任务 #${run.runId} 已完成，${pending} 条规则待复核`}
+            description={notes(run.findings.filter((f) => !f.review))}
+            action={<a href={`/ontologies/${ontology.ontologyId}/versions/${run.modelVersionId}#rule-review`}>查看待复核规则</a>}
+          />
+        ) : <Alert type="warning" title={notes(run.findings)} />
       )}
       {plan && budget && !dirty && (
         <Modal

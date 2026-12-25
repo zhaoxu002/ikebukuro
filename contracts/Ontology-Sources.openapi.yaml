@@ -697,7 +697,7 @@ paths:
   /api/v1/ontologies/{ontologyId}/model-versions/{modelVersionId}/evidence/{evidenceId}:
     get:
       operationId: getEvidence
-      summary: 按模型版本回查原文
+      summary: 按模型版本回查模型或待复核规则引用的原文
       parameters:
       - name: ontologyId
         required: true
@@ -1385,6 +1385,15 @@ components:
           type: string
         message:
           $ref: '#/components/schemas/Text'
+        review:
+          type: object
+          description: 仅 RULE_REVIEW 提供。path 指向模型原始响应，original 不属于有效模型。
+          additionalProperties: false
+          required: [original, evidenceIds, retainedBase]
+          properties:
+            original: {}
+            evidenceIds: {type: array, items: {type: string}, uniqueItems: true}
+            retainedBase: {type: boolean}
     Error:
       type: object
       additionalProperties: false

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class IncrementTest {
@@ -22,6 +23,38 @@ class IncrementTest {
         "update":[{"target":"K/Order","description":"客户订单","evidenceIds":["S1.M1"]}],
         "evidence":[{"target":"K/Order","evidenceIds":["A1"]}]}
         """);
+
+    @Test void omittedExceptionsMatchEmptyListBeforeDeltaComparison() {
+        var policy=(ObjectNode)parseJson("""
+            {"key":"Pay","scope":"Order","when":[],"modality":"MUST","requirement":"审批","evidenceIds":["A1"]}
+            """);
+        ((ObjectNode)delta.get("add")).putArray("policies").add(policy);
+        var prior=policy.deepCopy();
+        prior.putArray("exceptions");
+        prior.putArray("evidenceIds").add("B1");
+        base.putArray("policies").add(prior);
+        var notes=new ArrayList<Finding>();
+        var merged=ModelDelta.apply(base,delta,refs,notes);
+        assertEquals(1,merged.path("policies").size());
+        assertEquals(2,merged.at("/policies/0/evidenceIds").size());
+        assertTrue(delta.at("/add/policies/0/exceptions").isArray());
+        assertEquals("/add/policies/0/exceptions",notes.getFirst().path());
+    }
+
+    @Test void filterOnlyInvalidDeltaRulesBeforeMerging() {
+        ((ObjectNode)delta.get("add")).set("policies",parseJson("""
+            [{"key":"Bad","scope":"Order","when":[],"modality":"MUST","requirement":"审批","evidenceIds":["A1"],
+              "exceptions":[{"effect":"免审","evidenceIds":["S1.M1","B1"]}]},
+             {"key":"Good","scope":"Refund","when":[],"modality":"MAY","requirement":"申请","evidenceIds":["A1"]}]
+            """));
+        var notes=new ArrayList<Finding>();
+        var result=ModelDelta.apply(base,delta,refs,notes);
+        assertEquals("Good",result.at("/policies/0/key").asText());
+        assertEquals(1,delta.at("/add/policies").size());
+        assertEquals("/add/policies/0/exceptions/0/when",notes.getFirst().path());
+        assertEquals(List.of("A1","S1.M1"),notes.getFirst().review().evidenceIds());
+        assertEquals(1,base.path("concepts").size());
+    }
 
     @Test void clarificationHasNoQuotaAndValidatesBeforeDeduplication() {
         var root=(ObjectNode)parseJson("{\"questions\":[]}");

@@ -85,6 +85,9 @@ final class ModelDelta {
         fields(add,"/add",Validation.GROUPS.toArray(String[]::new));
         int added=0;
         for (String group:Validation.GROUPS) {
+            // Core additions must be visible when checking new rules, before deduplication.
+            if (group.equals(Rules.GROUPS.getFirst()))
+                RuleIntake.prepare(model,add,base,refs,true,notes);
             if (!add.has(group)) continue;
             if (!add.get(group).isArray()) throw invalid("/add/"+group);
             var items=model.withArray(group);

@@ -104,6 +104,10 @@ class RunWorker {
                     content=ModelDelta.apply(full,delta,refs,notes,
                         full==visible ? null : Rules.entries(visible).keySet());
                 } else {
+                    var base=job.task().equals("REVISE")
+                        ? parseJson(job.snapshot().at("/payload/messages/1/content").asText()).required("baseModel")
+                        : MissingNode.getInstance();
+                    if (content.has("schemaVersion")) RuleIntake.prepare(content,content,base,refs,false,notes);
                     coverage=content instanceof ObjectNode obj ? obj.remove("coverage") : null;
                 }
                 if (Set.of("v2.1","v2.2","v2.3").contains(job.snapshot().path("promptVersion").asText())

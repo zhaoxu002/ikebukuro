@@ -40,7 +40,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   history.replaceState(null, "", "/");
 });
-function show(path: string, v2=false) {
+function show(path: string, v2=false, findings: unknown[] = []) {
   history.replaceState(null, "", path);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -62,7 +62,7 @@ function show(path: string, v2=false) {
       if (id === "validate") return {checks:[{id:"sample",key:"Count",status:"FAIL"}],shapes:"",omitted:[]};
       if (v2) return {modelVersionId:id,model:{...model,schemaVersion:2,policies:[],constraints:[{key:"Count",kind:"COUNT",scope:"PurchaseOrder",property:"hasSupplier",min:1,when:[],evidenceIds:["S3"]}]},turtle:"sample",findings:[]};
       if (id === "S3") return { kind: "GOAL", quote: "目标原文" };
-      return { modelVersionId: id, model, turtle: "sample", findings: [] };
+      return { modelVersionId: id, model, turtle: "sample", findings };
     };
     return { ok: true, status: 200, json };
   });
@@ -148,4 +148,19 @@ test("sample validation is scoped to the selected v2 model",async()=>{
   fireEvent.click(screen.getByText("校验样例"));
   await screen.findByText(/sample · Count · 违规/);
   expect(calls.some(c=>c.method==="POST" && c.url.endsWith("/12/validate"))).toBe(true);
+});
+
+test("review displays excluded proposals and only loads cited evidence on demand", async () => {
+  const { calls } = show("/ontologies/7/versions/12", false, [{
+    code: "RULE_REVIEW", path: "/policies/1/exceptions/0/when", message: "例外缺少条件",
+    review: { original: { key: "RejectedPolicy" }, evidenceIds: ["S3"], retainedBase: false },
+  }]);
+  await screen.findByText(/1 条规则待复核/);
+  fireEvent.click(screen.getByText(/例外缺少条件/));
+  expect(screen.getByText(/RejectedPolicy/)).toBeTruthy();
+  expect(calls.some((c) => c.url.includes("/evidence/"))).toBe(false);
+  const section = screen.getByLabelText("待复核规则");
+  fireEvent.click(section.querySelector("details details summary")!);
+  await screen.findByText("目标原文");
+  expect(calls.some((c) => c.url.endsWith("/model-versions/12/evidence/S3"))).toBe(true);
 });

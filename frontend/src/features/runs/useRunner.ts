@@ -5,7 +5,12 @@ import type { Ontology } from "../../domain/contracts";
 
 export type ContextMode = "AUTO" | "FULL" | "LOCAL";
 type Task = "CLARIFY" | "GENERATE" | "INCREMENT";
-export type Finding = { code: string; path: string; message: string };
+export type Finding = {
+  code: string;
+  path: string;
+  message: string;
+  review?: { original: unknown; evidenceIds: string[]; retainedBase: boolean };
+};
 type Question = {
   questionId: string;
   question: string;

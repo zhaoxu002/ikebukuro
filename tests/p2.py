@@ -76,6 +76,11 @@ class Mock(ThreadingHTTPServer):
             if mode == "unknown":
                 refs = ["S999.Z1"]
             payload = draft(refs)
+            if mode == "partial_rules":
+                policy = dict(key="GoodPolicy", scope=payload["concepts"][0]["key"], when=[],
+                              modality="MUST", requirement="审批", evidenceIds=["A1"])
+                exception = dict(effect="免审", evidenceIds=[self.file_ref])
+                payload["policies"] = [policy, dict(policy, key="BadPolicy", exceptions=[exception])]
         content = {"empty": "", "json": "{"}.get(mode, json.dumps(payload, ensure_ascii=False))
         reason = {"length": "length", "interrupt": "content_filter"}.get(mode, "stop")
         return 200, {"choices": [{"index": 0, "finish_reason": reason,
@@ -299,7 +304,20 @@ def run(server):
         assert failed["modelName"] == "test-model" and failed["durationMs"] >= 0
         assert ("usage" in failed) == (mode not in ("503", "429"))
         assert api(models) == versions and api(v1) == preview
-    retried = execute(generate)
+    retried = execute(generate, "partial_rules")
+    partial = models + "/" + retried["modelVersionId"]
+    candidate = api(partial)
+    issue, = [f for f in candidate["findings"] if f["code"] == "RULE_REVIEW"]
+    assert issue in retried["findings"] and issue["path"] == "/policies/1/exceptions/0/when"
+    assert issue["review"]["original"]["exceptions"][0]["effect"] == "免审"
+    assert issue["review"]["evidenceIds"] == ["A1", server.file_ref]
+    policy, = candidate["model"]["policies"]
+    assert policy["key"] == "GoodPolicy" and policy["exceptions"] == []
+    assert "BadPolicy" not in candidate["turtle"]
+    assert api(partial + "/evidence/" + server.file_ref) == evidence
+    api(partial + "/evidence/" + unused, expected=404)
+    api(b + partial[len(a):] + "/evidence/" + server.file_ref, expected=404)
+    print("PASS partial rules, original exception, evidence isolation and TTL exclusion")
     assert retried["runId"] != failed["runId"] and len(api(models)) == 3
     print("PASS invalid questions, empty, interrupted, truncated, malformed, unknown evidence, 503/429, retry")
 

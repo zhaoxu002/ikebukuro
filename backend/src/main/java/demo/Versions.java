@@ -121,7 +121,12 @@ class Versions {
                                     @PathVariable String evidenceId) {
         return evidence(id(ontologyId),id(modelVersionId),evidenceId,VISIBLE_MODELS+"""
             and m.id=? and exists (
-                select 1 from jsonb_each(m.evidence_map) e where jsonb_exists(e.value,?)
+                select 1 from (
+                    select value as ids from jsonb_each(m.evidence_map)
+                    union all
+                    select f->'review'->'evidenceIds' from jsonb_array_elements(r.findings) f
+                    where f->>'code'='RULE_REVIEW'
+                ) citations where jsonb_exists(citations.ids,?)
             )
             """);
     }

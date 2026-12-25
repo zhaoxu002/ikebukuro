@@ -11,7 +11,7 @@ import { Failure } from "../../shared/ui/RequestState";
 import Comparison from "./Comparison";
 import { FeedbackPanel, useFeedback } from "./Feedback";
 import { VersionMetrics } from "../runs/Runs";
-import type { Runner } from "../runs/useRunner";
+import type { Finding, Runner } from "../runs/useRunner";
 
 type Version = {
   baseVersionId?: string;
@@ -26,7 +26,7 @@ type Preview = {
   model: Model;
   turtle: string;
   turtleOrigin?: string;
-  findings: { path: string; code: string; message: string }[];
+  findings: Finding[];
 };
 type Evidence = { quote: string } & (
   | { kind: "GOAL" | "ANSWER" | "TURTLE" }
@@ -75,6 +75,36 @@ export function Download({ path, id }: { path: string; id: string }) {
       </Button>
       <Failure error={request.error} />
     </>
+  );
+}
+
+function RuleReview({ preview, base }: { preview: Preview; base: string }) {
+  const pending = preview.findings.filter((f) => f.review);
+  const model = preview.model;
+  if (!pending.length) return null;
+  return (
+    <section id="rule-review" aria-label="待复核规则">
+      <Alert
+        type="warning"
+        title={`${pending.length} 条规则待复核 · 以下提案未纳入候选模型或 TTL`}
+        description={
+          <>
+            <p>候选模型包含 {model.concepts.length} 个概念、{model.dataProperties.length} 个属性、
+              {model.relations.length} 个关系、{model.constraints?.length ?? 0} 条约束、{model.policies?.length ?? 0} 条政策。</p>
+            {pending.map(({ path, message, review }, i) => review && (
+              <details key={i}>
+                <summary>{path} · {message}</summary>
+                <p>模型返回的原始规则</p>
+                <pre className={styles.reviewScroll}>{JSON.stringify(review.original, null, 2)}</pre>
+                {review.evidenceIds.length ? review.evidenceIds.map((id) => (
+                  <Citation key={id} base={base} id={id} />
+                )) : <p>没有可回查的依据</p>}
+              </details>
+            ))}
+          </>
+        }
+      />
+    </section>
   );
 }
 
@@ -242,7 +272,8 @@ function Review({
   revision: number;
   needsReview: boolean;
 }) {
-  const { model, turtle, findings } = preview;
+  const { model, turtle } = preview;
+  const findings = preview.findings.filter((f) => !f.review);
   const rows = useMemo(() => rowsFor(model), [model]);
   const [key, select] = useState(model.concepts[0].key);
   const hasFeedback = !!runner;
@@ -635,6 +666,7 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
         )}
       </div>
       <Failure error={history.error || preview.error || adopt.error} />
+      {preview.data && <RuleReview key={"review-" + base} preview={preview.data} base={base} />}
       {preview.data?.runId && (
         <VersionMetrics path={path} runId={preview.data.runId} />
       )}

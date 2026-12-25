@@ -63,6 +63,18 @@ class Validation {
         }
         fields(model,"",allowed);
         context.get("fragments").forEach(f->evidence.add(f.get("id").asText()));
+        checkCore(model);
+        if(v2) new Rules(model,parents,concepts,evidence).check(keys);
+        return warnings;
+    }
+
+    Rules ruleContext(JsonNode model,JsonNode refs) {
+        refs.fieldNames().forEachRemaining(evidence::add);
+        checkCore(model);
+        return new Rules(model,parents,concepts,evidence);
+    }
+
+    private void checkCore(JsonNode model) {
         for (int g=0;g<4;g++) {
             String group=GROUPS.get(g);
             var rows=model.path(group);
@@ -75,7 +87,6 @@ class Validation {
             int i=0;
             for (var row:model.get(group)) validate(row,g,"/"+group+"/"+i++);
         }
-        if(v2) new Rules(model,parents,concepts,evidence).check(keys);
         if (concepts.size()>1) {
             int i=0;
             for (var row:model.get("concepts")) {
@@ -84,7 +95,6 @@ class Validation {
                 i++;
             }
         }
-        return warnings;
     }
 
     private void validate(JsonNode n,int g,String p) {

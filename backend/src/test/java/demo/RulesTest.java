@@ -58,6 +58,71 @@ class RulesTest {
         invalid(path,"dateTime");
     }
 
+    List<Finding> prepare(com.fasterxml.jackson.databind.JsonNode base) {
+        var notes=new ArrayList<Finding>();
+        RuleIntake.prepare(draft,draft,base,Store.parseJson("{\"S1\":{},\"S2\":{}}"),false,notes);
+        return notes;
+    }
+
+    @Test void defaultOnlyOmittedExceptionsOnModelOutput() {
+        ((ObjectNode)draft.at("/policies/0")).remove("exceptions");
+        var notes=prepare(MissingNode.getInstance());
+        assertTrue(prepare(MissingNode.getInstance()).isEmpty());
+        check();
+        assertEquals(Store.parseJson("[]"),draft.at("/policies/0/exceptions"));
+        assertEquals("DEFAULTED_EXCEPTIONS",notes.getFirst().code());
+        assertEquals(draft,Codec.restore(Codec.roundTrip(draft,notes).turtle(),Codec.evidenceMap(draft)));
+        for (var value:Store.parseJson("[null,{},false]")) {
+            ((ObjectNode)draft.at("/policies/0")).set("exceptions",value);
+            invalid("/policies/0/exceptions","必须是数组");
+        }
+    }
+
+    @Test void quarantineWholePolicyAndBrokenConstraintPreservingOriginalPaths() {
+        var bad=draft.withArray("policies").addObject();
+        bad.setAll((ObjectNode)draft.at("/policies/0").deepCopy());
+        bad.put("key","BadPolicy");
+        ((ObjectNode)bad.at("/exceptions/0")).remove("conditionText");
+        draft.withArray("policies").add(((ObjectNode)bad.deepCopy()).put("key","AnotherBad"));
+        ((ObjectNode)draft.at("/constraints/0")).put("property","unknown");
+        var notes=prepare(MissingNode.getInstance());
+        check();
+        var preview=Codec.roundTrip(draft,notes,Codec.NS);
+        assertEquals(1,preview.model().path("policies").size());
+        assertTrue(preview.model().path("constraints").isEmpty());
+        assertFalse(preview.turtle().contains("BadPolicy"));
+        assertEquals(3,preview.findings().size());
+        var issue=preview.findings().get(1);
+        assertEquals("/policies/1/exceptions/0/when",issue.path());
+        assertEquals(bad,issue.review().original());
+        assertEquals(List.of("S1","S2"),issue.review().evidenceIds());
+        assertEquals("/policies/2/exceptions/0/when",notes.getLast().path());
+        assertTrue(new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(issue).at("/review/original/exceptions/0/effect").isTextual());
+    }
+
+    @Test void invalidRevisionRetainsSameKeyBasePolicy() {
+        var prior=draft.deepCopy();
+        ((ObjectNode)draft.at("/policies/0")).put("requirement","变更").remove("exceptions");
+        var notes=prepare(prior);
+        assertEquals(prior,draft);
+        assertTrue(notes.getFirst().review().retainedBase());
+        assertFalse(notes.getFirst().review().original().has("exceptions"));
+        check();
+    }
+
+    @Test void normalizeExactNumbersOnlyAndRejectBrokenCore() {
+        ((ObjectNode)draft.at("/constraints/0")).put("min","1");
+        ((ObjectNode)draft.at("/policies/0/when/0")).put("value",10000);
+        assertEquals(2,prepare(MissingNode.getInstance()).size());
+        check();
+        assertTrue(draft.at("/constraints/0/min").isInt());
+        assertTrue(draft.at("/policies/0/when/0/value").isTextual());
+        ((ObjectNode)draft.at("/constraints/0")).put("min","1.5");
+        assertEquals("RULE_REVIEW",prepare(MissingNode.getInstance()).getFirst().code());
+        draft.putArray("concepts");
+        assertThrows(Validation.Invalid.class,()->prepare(MissingNode.getInstance()));
+    }
+
     @Test void roundtrip() {
         check();
         var p=Codec.roundTrip(draft,List.of());

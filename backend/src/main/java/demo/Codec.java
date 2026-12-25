@@ -141,6 +141,8 @@ class Codec {
                 paths.put("/"+group+"/"+i++, "/"+group+"/"+index.get(address(row)));
         }
         return findings.stream().map(f->{
+            // Intake findings point into the original response, before filtering or sorting.
+            if (f.review()!=null || f.code().equals("DEFAULTED_EXCEPTIONS") || f.code().equals("NORMALIZED_NUMBER")) return f;
             String[] parts=f.path().split("/",4);
             if (parts.length<3) return f;
             String mapped=paths.get("/"+parts[1]+"/"+parts[2]);
