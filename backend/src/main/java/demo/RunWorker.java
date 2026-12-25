@@ -67,7 +67,7 @@ class RunWorker {
             where status='RUNNING' and updated_at<now()-interval '300 seconds'
             """,(rs,i)->new Job(rs.getLong(1),rs.getLong(2),rs.getString(3),null));
         for (var job:lost)
-            finish(job,null,null,null,new Finding("ERROR","WORKER_LOST","","任务心跳中断，请检查后重新提交"));
+            finish(job,null,null,null,null,new Finding("ERROR","WORKER_LOST","","任务心跳中断，请检查后重新提交"));
     }
 
     private void execute(Job job) {
@@ -84,26 +84,38 @@ class RunWorker {
             }
             var content=DeepSeek.content(response);
             var refs=job.snapshot().required("refs");
-            if (job.task().equals("CLARIFY")) {
+            boolean increment=job.task().equals("INCREMENT");
+            if (job.task().equals("CLARIFY") || (increment && !content.path("questions").isEmpty())) {
                 checkQuestions(content,refs);
-                finish(job,content,null,usage,null);
+                finish(job,content,null,usage,null,null);
             } else {
                 var context=json.createObjectNode();
                 var fragments=context.putArray("fragments");
                 refs.fieldNames().forEachRemaining(id->fragments.addObject().put("id",id));
-                var coverage=content instanceof ObjectNode obj ? obj.remove("coverage") : null;
-                if(job.snapshot().path("promptVersion").asText().equals("v2.1")&&!content.has("schemaVersion"))
-                    throw invalid("/schemaVersion");
+                var notes=new ArrayList<Finding>();
+                JsonNode delta=null;
+                JsonNode coverage;
+                if (increment) {
+                    delta=content;
+                    coverage=delta.path("coverage");
+                    var input=parseJson(job.snapshot().at("/payload/messages/1/content").asText());
+                    content=ModelDelta.apply((ObjectNode)input.required("baseModel"),delta,refs,notes);
+                } else {
+                    coverage=content instanceof ObjectNode obj ? obj.remove("coverage") : null;
+                }
+                if (Set.of("v2.1","v2.2").contains(job.snapshot().path("promptVersion").asText())
+                    && !content.has("schemaVersion")) throw invalid("/schemaVersion");
                 var warnings=new Validation().check(content,context);
+                warnings.addAll(notes);
                 reviewCoverage(job.snapshot().path("knowledge"),coverage,content,warnings);
                 var model=Codec.roundTrip(content,warnings,job.snapshot().required("namespace").asText());
-                if (job.task().equals("REVISE") && diffs.unchanged(job.oid(),
+                if ((increment || job.task().equals("REVISE")) && diffs.unchanged(job.oid(),
                         id(job.snapshot().at("/request/baseVersionId").asText()),job.snapshot(),model.model())) {
-                    var notes=new ArrayList<>(model.findings());
+                    notes=new ArrayList<>(model.findings());
                     notes.add(new Finding("WARNING","NO_CHANGE","","本轮模型和依据均未变化，请复核"));
                     model=new Preview(model.model(),model.turtle(),notes);
                 }
-                finish(job,null,model,usage,null);
+                finish(job,null,model,usage,delta,null);
             }
             return;
         } catch (Problem e) {
@@ -113,7 +125,7 @@ class RunWorker {
         } catch (RuntimeException e) {
             error=new Finding("ERROR","RESULT_FAILED","","生成结果无法校验或保存，请检查模型配置");
         }
-        finish(job,null,null,usage,error);
+        finish(job,null,null,usage,null,error);
     }
 
     static void reviewCoverage(JsonNode hints,JsonNode coverage,JsonNode model,List<Finding> findings) {
@@ -139,7 +151,7 @@ class RunWorker {
     static void checkQuestions(JsonNode root,JsonNode refs) {
         fields(root,"","questions");
         var questions=root.path("questions");
-        if (!questions.isArray() || questions.size()>5) throw invalid("/questions");
+        if (!questions.isArray()) throw invalid("/questions");
         var ids=new HashSet<String>();
         int i=0;
         for (var q:questions) {
@@ -162,9 +174,16 @@ class RunWorker {
                 }
             }
         }
+        // Validate every ID and citation before collapsing typographical duplicates.
+        var seenQuestions=new HashSet<String>();
+        var it=questions.elements();
+        while (it.hasNext()) {
+            String text=it.next().get("question").asText().strip().replaceAll("[?？]+$","").stripTrailing();
+            if (!seenQuestions.add(text)) it.remove();
+        }
     }
 
-    private void finish(Job job,JsonNode questions,Preview model,JsonNode usage,Finding error) {
+    private void finish(Job job,JsonNode questions,Preview model,JsonNode usage,JsonNode delta,Finding error) {
         tx.executeWithoutResult(status->{
             db.queryForObject("select id from ontology where id=? for update",Long.class,job.oid());
             var locked=db.queryForList("""
@@ -181,9 +200,9 @@ class RunWorker {
             if (error!=null) findings.add((JsonNode)json.valueToTree(error));
             db.update("""
                 update generation_run set status=?,questions=?::jsonb,findings=?::jsonb,
-                  usage_json=?::jsonb,updated_at=clock_timestamp() where id=?
+                  usage_json=?::jsonb,delta=?::jsonb,updated_at=clock_timestamp() where id=?
                 """,error==null?"SUCCEEDED":"FAILED",questions==null?null:questions.toString(),
-                findings.toString(),usage==null || usage.isEmpty()?null:usage.toString(),job.rid());
+                findings.toString(),usage==null || usage.isEmpty()?null:usage.toString(),delta==null?null:delta.toString(),job.rid());
             db.update("update ontology set updated_at=clock_timestamp() where id=?",job.oid());
         });
     }

@@ -49,7 +49,7 @@ class Runs {
     static ObjectNode request(byte[] data) {
         var n=body(data,"revision","task","baseVersionId","feedback");
         String task=n.path("task").asText();
-        if (!Set.of("CLARIFY","GENERATE","REVISE").contains(task)) throw invalid("/task");
+        if (!Set.of("CLARIFY","GENERATE","REVISE","INCREMENT").contains(task)) throw invalid("/task");
         var result=JsonNodeFactory.instance.objectNode();
         if (task.equals("REVISE")) {
             result.put("baseVersionId",reference(n,"baseVersionId",""));
@@ -61,6 +61,9 @@ class Runs {
                 selected.addObject().put("feedbackId",reference(item,"feedbackId",path))
                     .put("revision",revision(item,path));
             }
+        } else if (task.equals("INCREMENT")) {
+            fields(n,"","revision","task","baseVersionId");
+            result.put("baseVersionId",reference(n,"baseVersionId",""));
         } else fields(n,"","revision","task");
         return result.put("revision",revision(n,"")).put("task",task);
     }
@@ -117,7 +120,7 @@ class Runs {
             values (?,?,?,?,?::jsonb,?::jsonb,?) returning id
             """,Long.class,oid,req.get("task").asText(),key,digest,snapshot.toString(),
             snapshot.at("/budget/findings").toString(),base);
-        if (base!=null) feedback.bind(oid,rid,snapshot.required("feedback"));
+        if (req.path("task").asText().equals("REVISE")) feedback.bind(oid,rid,snapshot.required("feedback"));
         db.update("update ontology set updated_at=clock_timestamp() where id=?",oid);
         return get(ontologyId,rid.toString());
     }
@@ -156,6 +159,8 @@ class Runs {
                 run.set("findings",parseJson(rs.getString("findings")));
                 if (rs.getString("base_version_id")!=null) {
                     run.put("baseVersionId",rs.getString("base_version_id"));
+                }
+                if (rs.getString("feedback_refs")!=null) {
                     var ids=run.putArray("feedbackIds");
                     parseJson(rs.getString("feedback_refs")).forEach(f->ids.add(f.required("feedbackId").asText()));
                 }

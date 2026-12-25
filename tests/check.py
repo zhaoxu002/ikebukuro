@@ -8,7 +8,7 @@ root=Path(__file__).resolve().parents[1]
 api=yaml.safe_load((root/'contracts/Ontology-Sources.openapi.yaml').read_text())
 validate(api)
 ops={op['operationId']:op for path in api['paths'].values() for op in path.values()}
-assert len(ops)==sum(len(path) for path in api['paths'].values())==26
+assert len(ops)==sum(len(path) for path in api['paths'].values())==27
 def valid(name,value):
     schema={'components':api['components'],'$ref':'#/components/schemas/'+name}
     Draft202012Validator(schema).validate(value)
@@ -20,7 +20,10 @@ for req in load('requests'):
     valid(ref.split('/')[-1],req['body'])
     if req['operation']=='generate': assert req['key']
 doc=(root/'docs/Ontology-Sources.md').read_text()
-parsed,samples=map(json.loads,re.findall(r'```json\n(.*?)```',doc,re.S))
+knowledge,parsed,samples=map(json.loads,re.findall(r'```json\n(.*?)```',doc,re.S))
+valid("KnowledgePoint",knowledge)
+valid("RunRequest",{"task":"INCREMENT","revision":1,"baseVersionId":"1"})
+valid("ModelDelta",{"questions":[],"add":{},"update":[],"evidence":[],"coverage":{},"notices":[]})
 valid('Parsed',parsed)
 for t,x in zip(['CreateOntology','Import','UpdateOntology','RunRequest','NewFeedback','RunRequest'],samples,strict=True):valid(t,x)
 valid('MarkdownBatch', {'versionIds':['10','20']})
@@ -41,4 +44,4 @@ for kind,cls in [('concepts',OWL.Class),('dataProperties',OWL.DatatypeProperty),
             g.add((u,RDFS.range,ns[x['target']] if 'target' in x else XSD[x['dataType']]))
 for i in d['inheritances']:g.add((ns[i['child']],RDFS.subClassOf,ns[i['parent']]))
 assert len(g)==16 and isomorphic(g,Graph().parse(root/'fixtures/expected.ttl',format='turtle'))
-print('PASS: 26 operations, request examples, evidence IDs, 16 RDF triples')
+print('PASS: 27 operations, request examples, evidence IDs, 16 RDF triples')

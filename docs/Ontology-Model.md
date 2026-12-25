@@ -67,7 +67,7 @@
 | ontology | id、name、goal、namespace、revision、workspace、adopted_version_id、创建更新时间与 deleted_at。每个本体独立，允许重名 |
 | workspace | jsonb 存 sourceVersionIds 有序数组、allowPartial、可选 clarificationRunId、decisions 数组。新建默认为空数组和 false。用户保存工作区后再执行任务 |
 | knowledge_source / knowledge_source_version | 来源与不可变原文。替换产生新版本，工作区保留原选择，界面提示可切换到新版 |
-| generation_run | 任务、基线、不可变快照、问题结果、诊断与用量。一次成功澄清产生 0–5 个问题；一次成功生成或修订产生一个模型 |
+| generation_run | 任务、基线、不可变快照、问题结果、诊断与用量。一次成功澄清按需提出问题（可为零）；一次成功生成或修订产生一个模型 |
 | model_version | 本体 ID、生成任务、TTL、证据映射。父版本取生成任务的 base_version_id。历史版本仍可作为修订起点 |
 | feedback | 每条意见只绑定一个起点版本，可针对整个模型、命名元素或继承边 |
 
@@ -97,7 +97,7 @@ erDiagram
 
 锁顺序为本体 → 来源按 ID → 运行 → 意见按 ID。PUT、归档、切换采用检查 revision，过期 409 STALE_REVISION。有效 PUT、采用变化、归档各增加一次。归档已选来源时同步移出选择、清空本轮问答并递增 revision。普通上传、任务完成、反馈操作只更新本体 updated_at。一个本体最多一个 QUEUED 或 RUNNING。运行期间禁止修改本体、来源、采用或反馈，返回 409 RUN_ACTIVE。读取和历史导出始终可用。所有写事务由服务端检查归属，不能依赖前端隐藏按钮。
 
-输入指纹按剔除名称和 revision 后的 goal、workspace 规范 JSON 计算。澄清依据指纹只包含 goal、sourceVersionIds、allowPartial。改变澄清依据时客户端清空 clarificationRunId 和 decisions，未清空返回 422 STALE_QUESTIONS。旧澄清运行保留。选用问题集必须来自同本体成功 CLARIFY 且依据匹配；无问题集时 decisions 必为空。同一问题最多一条决定，未填允许保存。ANSWERED 要求非空 text；UNSURE、SKIPPED 禁止 text。生成时未填按跳过处理，保留决定原貌。只有 ANSWERED 进入证据。修改回答或选材后，历史快照与现输入指纹不同即 needsReview=true，提示复查，仍允许明确采用。改名不触发复查。
+输入指纹按剔除名称和 revision 后的 goal、workspace 规范 JSON 计算。澄清依据指纹只包含 goal、sourceVersionIds、allowPartial。改变澄清依据时客户端清空 clarificationRunId 和 decisions，未清空返回 422 STALE_QUESTIONS。旧澄清运行保留。选用问题集必须来自同本体成功返回问题的 CLARIFY 或 INCREMENT 且依据匹配；无问题集时 decisions 必为空。同一问题最多一条决定，未填允许保存。ANSWERED 要求非空 text；UNSURE、SKIPPED 禁止 text。生成时未填按跳过处理，保留决定原貌。只有 ANSWERED 进入证据。修改回答或选材后，历史快照与现输入指纹不同即 needsReview=true，提示复查，仍允许明确采用。改名不触发复查。
 
 ### 3.3 前端如何恢复
 
@@ -248,6 +248,7 @@ p:expectedDate a owl:DatatypeProperty ;
 |---|---|---|---|
 | CLARIFY | 点击「分析疑问」，目标与全部选材，无旧问答 | Questions，允许空数组 | Run.result 展示问题，GET O/runs/{runId}/evidence/{evidenceId} 回查问题引用。由用户保存或跳过 |
 | GENERATE | 点击「生成初稿」或明确重新从头生成，增加有效问答 | 完整 ModelDraft | 新候选，无父版本，不切换采用 |
+| INCREMENT | 选择起点 baseVersionId，使用增量资料和已答内容 | ModelDelta 或待澄清问题 | 生成关联起点的候选版，或仅返回关键问题，详见 [P5](P5.md) |
 | REVISE | 点击「提交意见并修订」，增加 baseVersionId、选中意见及修订号、基线完整模型 | 完整 ModelDraft | 新候选，关联起点，展示 §6 差异，保留旧版 |
 
 REVISE 的 feedback 可为空，仅当基线输入与当前输入不同。否则 422 NOTHING_TO_REVISE。无论资料多少，均不使用 RAG、分批合并、隐式补问或自动修订。用户跳过澄清只需一次生成调用；选择澄清再生成共两次。初稿后单次修订再调用一次。
@@ -273,7 +274,7 @@ flowchart TD
 1. 验证本体可访问，再按本体和请求键查重。键为 1–64 位字母数字、下划线或短横线。对 RunRequest 做键排序的紧凑 UTF-8 JSON 哈希，保留数组顺序。同键同体即使 revision 后续改变也返回原 Run，同键异体 409 IDEMPOTENCY_CONFLICT。并发冲突后在新事务回读。网络丢包重发沿用原键，终态失败后主动重试使用新键并重读意见修订号。
 2. 锁本体后复核 revision、资料、问答、意见与预算。estimate 不锁定意见，也不创建任务，超限仍返回 fits=false。提交超限 422 CONTEXT_LIMIT_EXCEEDED。复核通过后将快照、QUEUED 和意见锁在同一事务提交。
 3. Worker 用 FOR UPDATE SKIP LOCKED 领取 QUEUED，更新 RUNNING 和 updated_at 后提交，事务外调用。默认连接 10 秒、整次调用 180 秒，均可配置。客户端、SDK、网关均关闭自动重试。Worker 每 30 秒续写 updated_at，超过 300 秒无心跳的 RUNNING 以 WORKER_LOST 终止。终态写回先锁本体和任务，只有仍 RUNNING 可提交，迟到结果丢弃。外部超时不能保证供应商未计费。
-4. 成功事务一次写问题或模型、意见状态、findings、用量、SUCCEEDED。只有成功 CLARIFY 返回 result，只有成功 GENERATE/REVISE 返回 modelVersionId。REVISE 始终返回基线与选中反馈 ID。失败事务写 FAILED 和诊断，释放意见，保留先前版本。轮询失败任务仍是 HTTP 200。没有后台自动重跑或取消接口。
+4. 成功事务一次写问题或模型、意见状态、findings、用量、SUCCEEDED。CLARIFY 返回 result，GENERATE/REVISE 返回 modelVersionId。INCREMENT 成功时二者仅返回一个。REVISE 始终返回基线与选中反馈 ID。失败事务写 FAILED 和诊断，释放意见，保留先前版本。轮询失败任务仍是 HTTP 200。没有后台自动重跑或取消接口。
 
 ### 5.3 真实请求
 
@@ -285,9 +286,9 @@ POST /chat/completions，Authorization 使用 Bearer 密钥。Content-Type 为 a
 {"model":"<DEEPSEEK_MODEL>","stream":false,"thinking":{"type":"disabled"},"response_format":{"type":"json_object"},"max_tokens":4096,"messages":[{"role":"system","content":"<公共约束、任务提示、展开后的 JSON Schema 和示例>"},{"role":"user","content":"<序列化后的输入 JSON>"}]}
 ```
 
-依次拼接 prompts/common.md 与任务提示。CLARIFY 追加 clarify.md，GENERATE 追加 generate.md，REVISE 依次追加 generate.md 和 revise.md，附自包含 Schema（闭包包含引用定义，保留递归安全）与对应输出样例。用户消息只包含 goal、fragments、answers 及修订所需的 baseModel、feedback。短 ID 由服务端分配，反馈内容以 target、text 表达，不带数据库 ID。估算基于同一份最终请求。项目上下文上限默认 131072 token，与部署限额取小值。默认预留澄清 4096、建模 24576 输出 token，与部署输出上限取小值。输入计数含消息边界和安全余量，使用匹配 tokenizer，未配置时按 UTF-8 字节数加 1024 保守估算并发出 ESTIMATE_APPROXIMATE。不得截断材料。
+依次拼接 prompts/common.md 与任务提示。CLARIFY 追加 clarify.md，GENERATE 追加 generate.md，REVISE 依次追加 generate.md 和 revise.md，附自包含 Schema（闭包包含引用定义，保留递归安全）与对应输出样例。INCREMENT 使用 increment.md 和 ModelDelta Schema。用户消息包含 goal、fragments、answers，修订另带 baseModel、feedback，增量另带 baseModel 及可选的 deferredQuestions。短 ID 由服务端分配，反馈内容以 target、text 表达，不带数据库 ID。估算基于同一份最终请求。项目上下文上限默认 131072 token，与部署限额取小值。默认预留澄清 4096、建模 24576 输出 token，与部署输出上限取小值。输入计数含消息边界和安全余量，使用匹配 tokenizer，未配置时按 UTF-8 字节数加 1024 保守估算并发出 ESTIMATE_APPROXIMATE。不得截断材料。
 
-只解析 choices[0].message.content；finish_reason=length 报 OUTPUT_TRUNCATED，其他非 stop 报 MODEL_INTERRUPTED，空内容 MODEL_EMPTY，非法 JSON 或额外字段 INVALID_SHAPE。HTTP 429、超时、其他上游失败分别为 MODEL_RATE_LIMITED、MODEL_TIMEOUT、MODEL_UPSTREAM。Questions 校验问题 ID 唯一、最多五条、选项去重和引用白名单。模型校验按 §4。所有上游故障均结束本次任务，前端展示可操作原因。JSON 模式仍需业务和结构校验。
+只解析 choices[0].message.content；finish_reason=length 报 OUTPUT_TRUNCATED，其他非 stop 报 MODEL_INTERRUPTED，空内容 MODEL_EMPTY，非法 JSON 或额外字段 INVALID_SHAPE。HTTP 429、超时、其他上游失败分别为 MODEL_RATE_LIMITED、MODEL_TIMEOUT、MODEL_UPSTREAM。Questions 校验问题 ID 唯一、题数按需、每题最多五个选项、选项去重和引用白名单。模型校验按 §4。所有上游故障均结束本次任务，前端展示可操作原因。JSON 模式仍需业务和结构校验。
 
 供应商协议参考 [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion) 与 [JSON Output](https://api-docs.deepseek.com/guides/json_mode/)。上下文预算、超时、重试策略属于项目默认值。
 

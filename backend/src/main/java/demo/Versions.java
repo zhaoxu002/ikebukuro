@@ -121,7 +121,7 @@ class Versions {
                                        @PathVariable String evidenceId) {
         return evidence(id(ontologyId),id(runId),evidenceId,"""
             from generation_run r join ontology o on o.id=r.ontology_id
-            where o.id=? and o.deleted_at is null and r.id=? and r.status='SUCCEEDED' and r.task='CLARIFY'
+            where o.id=? and o.deleted_at is null and r.id=? and r.status='SUCCEEDED' and r.questions is not null
               and exists (
                 select 1 from jsonb_array_elements(r.questions->'questions') q
                 where jsonb_exists(q->'evidenceIds',?)
@@ -141,7 +141,7 @@ class Versions {
         var ref=snapshot.path("ref");
         var result=JsonNodeFactory.instance.objectNode().put("evidenceId",key);
         return switch (ref.path("kind").asText()) {
-            case "GOAL" -> result.put("kind","GOAL").put("quote",snapshot.get("goal").asText());
+            case "GOAL" -> result.put("kind","GOAL").put("quote",ref.path("goal").asText(snapshot.get("goal").asText()));
             case "ANSWER" -> {
                 var answer=snapshot.path("answers").path(ref.path("answerIndex").asInt(-1));
                 if (!answer.hasNonNull("answer") || !answer.hasNonNull("question")) throw missing();

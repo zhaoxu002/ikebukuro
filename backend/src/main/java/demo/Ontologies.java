@@ -181,7 +181,7 @@ class Ontologies {
             throw stale;
         var runs=db.queryForList("""
             select snapshot,questions from generation_run
-            where id=? and ontology_id=? and task='CLARIFY' and status='SUCCEEDED'
+            where id=? and ontology_id=? and questions is not null and status='SUCCEEDED'
             """,rid,oid);
         if (runs.isEmpty()) throw stale;
         var snapshot=parseJson(runs.getFirst().get("snapshot").toString());

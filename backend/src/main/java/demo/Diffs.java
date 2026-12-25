@@ -19,9 +19,9 @@ class Diffs {
 
     Diffs(JdbcTemplate db) { this.db=db; }
 
-    private record Version(ObjectNode model,JsonNode snapshot,Long parent) {}
+    record Version(ObjectNode model,JsonNode snapshot,Long parent) {}
 
-    private Version load(long oid,long vid) {
+    Version load(long oid,long vid) {
         return db.query("""
             select m.turtle, m.evidence_map, r.base_version_id, r.snapshot - 'payload' as snapshot
             from model_version m
@@ -53,11 +53,6 @@ class Diffs {
         return compare(before.model(),before.snapshot(),newModel,newSnapshot,JSON.arrayNode()).isEmpty();
     }
 
-    public ObjectNode remap(long oid,long baseId,ObjectNode newSnapshot,ArrayNode findings) {
-        var before=load(oid,baseId);
-        return rebind(before.model(),before.snapshot(),newSnapshot,findings);
-    }
-
     // Short IDs are scoped to a single run. Typed identities avoid text concatenation
     // collisions even when questions or answers themselves contain newlines.
     private record Evidence(String kind,String first,String second) {}
@@ -69,7 +64,7 @@ class Diffs {
             String kind=ref.required("kind").asText();
             Evidence value=switch (kind) {
                 case "FILE" -> new Evidence(kind,ref.required("versionId").asText(),ref.required("localId").asText());
-                case "GOAL" -> new Evidence(kind,snapshot.required("goal").asText(),null);
+                case "GOAL" -> new Evidence(kind,ref.path("goal").asText(snapshot.required("goal").asText()),null);
                 case "ANSWER" -> {
                     var answer=snapshot.required("answers").required(ref.required("answerIndex").intValue());
                     yield new Evidence(kind,answer.required("question").asText(),answer.required("answer").asText());

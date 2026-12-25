@@ -36,6 +36,7 @@ def draft(refs):
     for group in model.values():
         for item in group:
             item["evidenceIds"] = refs
+    model.update(schemaVersion=2, constraints=[], policies=[])
     return model
 
 

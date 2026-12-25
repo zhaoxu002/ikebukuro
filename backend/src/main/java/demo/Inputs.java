@@ -41,7 +41,7 @@ class Inputs {
 
     ObjectNode snapshot(long oid,ObjectNode request,boolean submit) {
         String task=request.path("task").asText();
-        if (!Set.of("CLARIFY","GENERATE","REVISE").contains(task)) throw invalid("/task");
+        if (!Set.of("CLARIFY","GENERATE","REVISE","INCREMENT").contains(task)) throw invalid("/task");
         var rows=db.queryForList("""
             SELECT goal,namespace,revision,workspace FROM ontology WHERE id=? AND deleted_at IS NULL
             """,oid);
@@ -52,7 +52,7 @@ class Inputs {
         String goal=(String)row.get("goal");
         JsonNode ws=parseJson(row.get("workspace").toString());
         var snap=JsonNodeFactory.instance.objectNode().put("namespace",(String)row.get("namespace"))
-            .put("goal",goal).put("modelName",model).put("promptVersion","v2.1").put("formatterVersion","compact-1");
+            .put("goal",goal).put("modelName",model).put("promptVersion","v2.2").put("formatterVersion","compact-1");
         snap.set("workspace",ws);
         snap.set("request",request.deepCopy());
         snap.putArray("feedback");
@@ -60,7 +60,10 @@ class Inputs {
         refs.putObject("G1").put("kind","GOAL");
         var input=JsonNodeFactory.instance.objectNode();
         input.putObject("goal").put("id","G1").put("text",goal);
-        files(oid,ws,refs,input.putArray("fragments"));
+        var warnings=JsonNodeFactory.instance.arrayNode();
+        var base=request.has("baseVersionId") ? diffs.load(oid,id(request.required("baseVersionId").asText())) : null;
+        var selection=task.equals("INCREMENT") ? incrementalSelection(oid,ws,base.snapshot(),snap,warnings) : ws;
+        files(oid,selection,refs,input.putArray("fragments"));
         var hints=snap.putObject("knowledge");
         for(var fragment:input.get("fragments")) {
             int n=0;
@@ -70,7 +73,9 @@ class Inputs {
         var answers=snap.putArray("answers");
         var sent=input.putArray("answers");
         if (!task.equals("CLARIFY")) {
-            answers(oid,goal,ws,answers);
+            var deferred=JsonNodeFactory.instance.arrayNode();
+            answers(oid,goal,ws,answers,request,base,deferred);
+            if (task.equals("INCREMENT") && !deferred.isEmpty()) input.set("deferredQuestions",deferred);
             for (int i=0;i<answers.size();i++) {
                 String key="A"+(i+1);
                 refs.putObject(key).put("kind","ANSWER").put("answerIndex",i);
@@ -78,22 +83,23 @@ class Inputs {
             }
         }
         int reserved=Math.min(task.equals("CLARIFY")?4096:24576,outputLimit);
-        var warnings=JsonNodeFactory.instance.arrayNode();
+        if (task.equals("INCREMENT")) input.set("baseModel",inherit(base,snap));
         if (task.equals("REVISE")) {
-            long base=id(request.required("baseVersionId").asText());
-            var changed=db.queryForList("""
-                select (o.goal is distinct from r.snapshot->>'goal'
-                     or o.workspace is distinct from r.snapshot->'workspace')
-                from ontology o join model_version m on m.ontology_id=o.id
-                join generation_run r on r.id=m.run_id and r.ontology_id=o.id
-                where o.id=? and m.id=? and r.status='SUCCEEDED' and o.deleted_at is null
-                """,Boolean.class,oid,base);
-            if (changed.isEmpty()) throw missing();
-            var selected=feedback.select(oid,base,request.required("feedback"),submit);
-            if (selected.isEmpty() && !changed.getFirst())
+            long revisionBase=id(request.required("baseVersionId").asText());
+            boolean changed=!base.snapshot().path("workspace").equals(ws)
+                || !goal.equals(base.snapshot().path("goal").asText());
+            var selected=feedback.select(oid,revisionBase,request.required("feedback"),submit);
+            if (selected.isEmpty() && !changed)
                 throw fail(422,"NOTHING_TO_REVISE","/feedback","请选择意见或先修改建模输入");
             snap.set("feedback",selected);
-            input.set("baseModel",diffs.remap(oid,base,snap,warnings));
+            if (base.snapshot().has("processedVersions")) {
+                // A revision of an incremental model must retain its inherited sources too.
+                var versions=new LinkedHashSet<JsonNode>();
+                base.snapshot().get("processedVersions").forEach(versions::add);
+                ws.required("sourceVersionIds").forEach(versions::add);
+                snap.putArray("processedVersions").addAll(versions);
+                input.set("baseModel",inherit(base,snap));
+            } else input.set("baseModel",Diffs.rebind(base.model(),base.snapshot(),snap,warnings));
             var notes=input.putArray("feedback");
             for (var note:selected)
                 notes.addObject().put("target",note.required("target").asText()).put("text",note.required("text").asText());
@@ -104,6 +110,76 @@ class Inputs {
         ((ArrayNode)estimate.get("findings")).addAll(warnings);
         snap.set("budget",estimate);
         return snap;
+    }
+
+    // Compare pinned versions against every previously processed version, even if its
+    // original was archived or none of its fragments became evidence.
+    private ObjectNode incrementalSelection(long oid, JsonNode ws, JsonNode prior, ObjectNode snap, ArrayNode warnings) {
+        var seen=prior.has("processedVersions") ? prior.get("processedVersions") : prior.at("/workspace/sourceVersionIds");
+        var processed=snap.putArray("processedVersions");
+        seen.forEach(processed::add);
+        var selected=(ObjectNode)ws.deepCopy();
+        var next=selected.putArray("sourceVersionIds");
+        var hashes=new HashSet<String>();
+        var sources=new HashSet<Long>();
+        for (var row:db.queryForList("""
+            SELECT v.source_id,v.content_hash,v.parser_version FROM knowledge_source_version v
+            JOIN knowledge_source s ON s.id=v.source_id WHERE s.ontology_id=?
+            AND v.id IN (SELECT value::bigint FROM jsonb_array_elements_text(?::jsonb))
+            """,oid,seen.toString())) {
+            hashes.add(row.get("content_hash")+":"+row.get("parser_version"));
+            sources.add((Long)row.get("source_id"));
+        }
+        int updates=0;
+        for (var version:ws.required("sourceVersionIds")) {
+            var rows=db.queryForList("""
+                SELECT v.source_id,v.content_hash,v.parser_version FROM knowledge_source_version v
+                JOIN knowledge_source s ON s.id=v.source_id
+                WHERE s.ontology_id=? AND s.deleted_at IS NULL AND v.id=?
+                """,oid,id(version.asText()));
+            if (rows.isEmpty()) throw missing();
+            var row=rows.getFirst();
+            if (!hashes.add(row.get("content_hash")+":"+row.get("parser_version"))) continue;
+            if (sources.contains((Long)row.get("source_id"))) updates++;
+            next.add(version);
+            processed.add(version);
+        }
+        if (next.isEmpty()) throw fail(422,"NO_INCREMENT","/workspace/sourceVersionIds",
+            "没有新增或更新的资料，请选择新资料，或通过修订调整已有模型");
+        warnings.addObject().put("severity","INFO").put("code","INCREMENT_INPUT").put("path","")
+            .put("message","历史资料版本 "+seen.size()+"，新增 "+(next.size()-updates)+"，更新 "+updates+
+                "，跳过重复 "+(ws.path("sourceVersionIds").size()-next.size()));
+        if (updates>0) warnings.addObject().put("severity","WARNING").put("code","SOURCE_UPDATED").put("path","")
+            .put("message","已保留旧版依据，请复核更新资料中的规则变化及可能失效的事实");
+        return selected;
+    }
+
+    static ObjectNode inherit(Diffs.Version base,ObjectNode snap) {
+        var model=base.model().deepCopy();
+        var refs=(ObjectNode)snap.required("refs");
+        var answers=(ArrayNode)snap.required("answers");
+        var names=new LinkedHashMap<String,String>();
+        for (var part:Rules.entries(model).values()) {
+            var ids=(ArrayNode)part.required("evidenceIds");
+            for (int i=0;i<ids.size();i++) {
+                String old=ids.get(i).asText();
+                String name=names.computeIfAbsent(old,key->{
+                    var ref=(ObjectNode)base.snapshot().required("refs").required(key).deepCopy();
+                    if (ref.has("answerIndex")) {
+                        var answer=base.snapshot().required("answers").required(ref.get("answerIndex").asInt());
+                        ref.put("answerIndex",answers.size());
+                        answers.add(answer);
+                    }
+                    if ("GOAL".equals(ref.path("kind").asText()) && !ref.has("goal"))
+                        ref.set("goal",base.snapshot().required("goal"));
+                    String assigned="B"+(names.size()+1);
+                    refs.set(assigned,ref);
+                    return assigned;
+                });
+                ids.set(i,JsonNodeFactory.instance.textNode(name));
+            }
+        }
+        return model;
     }
 
     ObjectNode extractionRequest(String system,ObjectNode input) {
@@ -200,7 +276,7 @@ class Inputs {
         }
     }
 
-    private void answers(long oid,String goal,JsonNode ws,ArrayNode result) {
+    private void answers(long oid,String goal,JsonNode ws,ArrayNode result,ObjectNode request,Diffs.Version base,ArrayNode deferred) {
         var stale=fail(422,"STALE_QUESTIONS","/workspace/clarificationRunId","当前问答与目标或资料不符");
         var decisions=ws.required("decisions");
         if (!ws.has("clarificationRunId")) {
@@ -208,15 +284,19 @@ class Inputs {
             return;
         }
         var rows=db.queryForList("""
-            SELECT questions,snapshot->>'goal' goal,snapshot->'workspace' workspace FROM generation_run
-            WHERE id=? AND ontology_id=? AND task='CLARIFY' AND status='SUCCEEDED'
+            SELECT questions,base_version_id,snapshot->>'goal' goal,snapshot->'workspace' workspace FROM generation_run
+            WHERE id=? AND ontology_id=? AND questions IS NOT NULL AND status='SUCCEEDED'
             """,id(ws.get("clarificationRunId").asText()),oid);
         if (rows.isEmpty()) throw stale;
         var row=rows.getFirst();
+        boolean continuing=base!=null && ws.get("clarificationRunId").equals(base.snapshot().at("/workspace/clarificationRunId"));
+        if (row.get("base_version_id")!=null && !continuing && (!request.path("task").asText().equals("INCREMENT")
+                || !row.get("base_version_id").toString().equals(request.path("baseVersionId").asText())))
+            throw fail(422,"STALE_QUESTIONS","/workspace/clarificationRunId","本轮回答仅适用于原增量起点，请切回原起点或清除问答");
         var previous=parseJson(row.get("workspace").toString());
         if (!goal.equals(row.get("goal")) || !ws.get("sourceVersionIds").equals(previous.path("sourceVersionIds"))
             || !ws.get("allowPartial").equals(previous.path("allowPartial"))) throw stale;
-        Map<String,String> questions=new HashMap<>();
+        Map<String,String> questions=new LinkedHashMap<>();
         for (var q:parseJson(row.get("questions").toString()).required("questions"))
             questions.put(q.get("questionId").asText(),q.get("question").asText());
         for (var d:decisions) {
@@ -224,9 +304,10 @@ class Inputs {
             if (question==null) throw stale;
             switch (d.path("state").asText()) {
                 case "ANSWERED" -> result.addObject().put("question",question).put("answer",required(d,"text",0));
-                case "SKIPPED","UNSURE" -> { if (d.has("text")) throw stale; }
+                case "SKIPPED","UNSURE" -> { if (d.has("text")) throw stale; deferred.add(question); }
                 default -> throw stale;
             }
         }
+        questions.values().forEach(deferred::add);
     }
 }

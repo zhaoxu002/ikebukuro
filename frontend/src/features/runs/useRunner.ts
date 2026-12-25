@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../shared/api/client";
 import type { Ontology } from "../../domain/contracts";
 
-type Task = "CLARIFY" | "GENERATE";
+type Task = "CLARIFY" | "GENERATE" | "INCREMENT";
 export type Finding = { code: string; path: string; message: string };
 type Question = {
   questionId: string;
@@ -41,7 +41,10 @@ export type RevisionRequest = {
   baseVersionId: string;
   feedback: { feedbackId: string; revision: number }[];
 };
-type Request = { task: Task; revision: number } | RevisionRequest;
+type Request =
+  | { task: "CLARIFY" | "GENERATE"; revision: number }
+  | { task: "INCREMENT"; revision: number; baseVersionId: string }
+  | RevisionRequest;
 export type Runner = ReturnType<typeof useRunner>;
 
 export function active(run: Run) {
@@ -59,7 +62,7 @@ function pendingKey(path: string, request: Request) {
           request.baseVersionId,
           ...request.feedback.map((f) => f.feedbackId + "." + f.revision),
         ]
-      : []),
+      : request.task === "INCREMENT" ? [request.baseVersionId] : []),
   ].join(":");
 }
 
@@ -145,10 +148,14 @@ export function useRunner(path: string, o?: Ontology) {
     estimate.reset();
     submit.reset();
   };
-  function prepare(task: Task, retryFailed = false) {
+  function prepare(task: Task, retryFailed = false, baseVersionId?: string) {
     if (!o) return;
     reset();
-    const request = { task, revision: o.revision };
+    let request: Request;
+    if (task === "INCREMENT") {
+      if (!baseVersionId) return;
+      request = { task, revision: o.revision, baseVersionId };
+    } else request = { task, revision: o.revision };
     if (retryFailed) sessionStorage.removeItem(pendingKey(path, request));
     estimate.mutate(request);
   }

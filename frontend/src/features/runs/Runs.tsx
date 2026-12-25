@@ -106,6 +106,15 @@ export function RunControls({
   const budget = plan?.budget;
   const locked = disabled || dirty;
   const retry = run?.task;
+  const [chosen, choose] = useState<string>();
+  const history = useRead<{ modelVersionId: string }[]>(
+    "/" + ontology.ontologyId + "/model-versions", !review && !!ontology.latestVersionId,
+  );
+  const fallback = run?.result && run.clarificationMatches && run.baseVersionId
+    ? run.baseVersionId : ontology.adoptedVersionId;
+  const base = chosen ?? fallback ?? "";
+  const ids = new Set([ontology.adoptedVersionId, ontology.latestVersionId, fallback,
+    ...(history.data ?? []).map(v => v.modelVersionId)]);
   return (
     <div data-run-controls="" className={clsx(styles.sheet, styles.runControls)}>
       {!review && (
@@ -117,23 +126,36 @@ export function RunControls({
                 ? "请先保存工作区。"
                 : ontology.activeRunId
                   ? "离开页面不会中断任务。"
-                  : "可直接生成，或先分析需要澄清的问题。提交前可查看用量估算。"}
+                  : base
+                    ? "自动继承起点模型和证据。仅在关键冲突无法判断时提问，回答后可再次提交。"
+                    : "可直接生成，也可先分析疑问。AI 会先核对资料，只问影响建模的关键问题。"}
             </small>
           </div>
           <div className={styles.actions}>
-            <Button disabled={locked} onClick={() => prepare("CLARIFY")}>
+            {ontology.latestVersionId && (
+              <label>构建方式{" "}
+                <select disabled={locked} value={base} onChange={e => { reset(); choose(e.target.value); }}>
+                  <option value="">全量构建</option>
+                  {[...ids].map(id => id && (
+                    <option key={id} value={id}>增量 · 起点 #{id}{id === ontology.adoptedVersionId ? "（已采用）" : ""}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!base && <Button disabled={locked} onClick={() => prepare("CLARIFY")}>
               分析疑问
-            </Button>
+            </Button>}
             <Button
               disabled={locked}
               type="primary"
-              onClick={() => prepare("GENERATE")}
+              onClick={() => base ? prepare("INCREMENT", false, base) : prepare("GENERATE")}
             >
-              {ontology.latestVersionId ? "重新生成初稿" : "生成初稿"}
+              {base ? "增量构建" : ontology.latestVersionId ? "重新生成初稿" : "生成初稿"}
             </Button>
           </div>
         </div>
       )}
+      <Failure error={history.error} />
       {run && !run.modelVersionId && <RunMetrics run={run} />}
       {ontology.activeRunId && (
         <Alert
@@ -155,7 +177,7 @@ export function RunControls({
           description={notes(run.findings)}
           action={
             retry && retry !== "REVISE" ? (
-              <Button disabled={locked} onClick={() => prepare(retry, true)}>
+              <Button disabled={locked} onClick={() => prepare(retry, true, run.baseVersionId)}>
                 重试
               </Button>
             ) : retry === "REVISE" && run.baseVersionId ? (
@@ -189,7 +211,7 @@ export function RunControls({
                 " 条意见"
               : plan.request.task === "CLARIFY"
                 ? "分析疑问"
-                : "生成初稿"
+                : plan.request.task === "INCREMENT" ? "增量构建 · 起点 #" + plan.request.baseVersionId : "生成初稿"
           }
           okText={submit.error ? "重新发送" : "确认提交"}
           cancelText="取消"
@@ -217,7 +239,7 @@ export function RunControls({
             }
           />
           <p>
-            确认后将向模型服务发送建模目标和所选资料片段
+            确认后将向模型服务发送建模目标和{plan.request.task === "INCREMENT" ? "新增或更新的资料片段、起点模型、本轮明确回答及暂缓问题文本" : "所选资料片段"}
             {plan.request.task === "REVISE"
               ? "、已明确回答的内容、起点模型及所选意见"
               : plan.request.task === "GENERATE"
@@ -303,8 +325,9 @@ export function Answers({
   return (
     <div className={clsx(styles.sheet, styles.questions)}>
       <div className={styles.strip}>
-        <h2>澄清问题 · {questions.length}</h2>
-        <small>未填写的问题按跳过处理，仅明确回答会作为依据。</small>
+        <h2>{run.task === "INCREMENT" ? "增量构建待澄清 · 起点 #" + run.baseVersionId : "澄清问题"} · {questions.length}</h2>
+        <small>{run.task === "INCREMENT" && "本轮未创建版本。保存后请从同一起点再次增量构建。"}
+          未填写的问题按跳过处理，仅明确回答会作为依据。</small>
       </div>
       {questions.map((q, i) => {
         const a = answers.find((v) => v.questionId === q.questionId);
@@ -391,6 +414,11 @@ export function Answers({
         >
           全部跳过
         </Button>
+        {saved === run.runId && run.task === "INCREMENT" && (
+          <Button disabled={disabled} onClick={() => save({
+            sourceVersionIds: w.sourceVersionIds, allowPartial: w.allowPartial, decisions: [],
+          })}>清除增量问答</Button>
+        )}
         {saved === run.runId && (
           <Tag>
             已回答 {answers.filter((a) => a.state === "ANSWERED").length} 项

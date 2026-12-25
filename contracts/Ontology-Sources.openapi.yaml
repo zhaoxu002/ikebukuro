@@ -1443,7 +1443,7 @@ components:
           type: boolean
         comment:
           $ref: '#/components/schemas/Text'
-    Constraint:
+    SqlConstraint:
       type: object
       additionalProperties: false
       required:
@@ -1567,7 +1567,7 @@ components:
       oneOf:
       - $ref: '#/components/schemas/Table'
       - $ref: '#/components/schemas/Column'
-      - $ref: '#/components/schemas/Constraint'
+      - $ref: '#/components/schemas/SqlConstraint'
       - $ref: '#/components/schemas/Section'
       - $ref: '#/components/schemas/Raw'
     Parsed:
@@ -1807,6 +1807,7 @@ components:
           - CLARIFY
           - GENERATE
           - REVISE
+          - INCREMENT
         status:
           type: string
           enum:
@@ -2255,7 +2256,52 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Question'
-          maxItems: 5
+    ModelDelta:
+      type: object
+      additionalProperties: false
+      required: [questions]
+      oneOf:
+        - required: [add, update, evidence, coverage, notices]
+          properties:
+            questions: {maxItems: 0}
+        - maxProperties: 1
+          properties:
+            questions: {minItems: 1}
+      properties:
+        questions:
+          type: array
+          items: {$ref: '#/components/schemas/Question'}
+        add:
+          type: object
+          additionalProperties: false
+          properties:
+            concepts: {type: array, items: {$ref: '#/components/schemas/Concept'}}
+            relations: {type: array, items: {$ref: '#/components/schemas/Relation'}}
+            dataProperties: {type: array, items: {$ref: '#/components/schemas/DataProperty'}}
+            inheritances: {type: array, items: {$ref: '#/components/schemas/Inheritance'}}
+            constraints: {type: array, items: {$ref: '#/components/schemas/Constraint'}}
+            policies: {type: array, items: {$ref: '#/components/schemas/Policy'}}
+        update:
+          type: array
+          items:
+            type: object
+            required: [target, description, evidenceIds]
+            additionalProperties: false
+            properties:
+              target: {type: string}
+              description: {$ref: '#/components/schemas/Text'}
+              evidenceIds: *ruleIds
+        evidence:
+          type: array
+          items:
+            type: object
+            required: [target, evidenceIds]
+            additionalProperties: false
+            properties:
+              target: {type: string}
+              evidenceIds: *ruleIds
+        notices: {type: array, items: {type: string}}
+        coverage: {type: object, additionalProperties: {type: string}}
     FeedbackRef:
       type: object
       additionalProperties: false
@@ -2366,6 +2412,13 @@ components:
             items:
               $ref: '#/components/schemas/FeedbackRef'
             uniqueItems: true
+      - type: object
+        additionalProperties: false
+        required: [task, revision, baseVersionId]
+        properties:
+          task: {const: INCREMENT}
+          revision: {$ref: '#/components/schemas/Pos'}
+          baseVersionId: {$ref: '#/components/schemas/Id'}
     ModelSummary:
       type: object
       additionalProperties: false

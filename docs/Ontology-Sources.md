@@ -137,6 +137,8 @@ type Snapshot = {
 - 修订时基线 TTL 投影为 ModelDraft，旧证据先解析成 (versionId,localId) 或准确的目标、问答原文，再映射到新 refs。资料已移除、版本已换或内容已变时去掉失效引用并记录 EVIDENCE_DROPPED，禁止沿用同名短 ID。refs 中仅保留实际发出的材料。历史模型的证据映射保持不变。
 - evidence_map 为元素地址到短 ID 数组的映射，地址见主文档 §6。回查 model_version → generation_run → snapshot.refs → 对应版本片段；仅允许该模型引用过的 ID。问题回查只允许本次成功问题引用的 ID。归档来源不影响历史引用，本体归档后所有接口不可见。目标返回原文，回答返回问题、换行、答案，文件返回 fragment、name、sourceId、versionId、quote。证据 ID 由程序校验，语义由人评估。
 
+- 从增量候选继续修订时，已继承的历史证据单独保留。增量输入、历史引用 B 编号与对应版本范围详见 [P5](P5.md)。
+
 ## 5　写入边界
 
 新建来源时同一事务创建来源、首版并回填 current_version_id，提交前指针必须非空。替换和归档必须核对 baseVersionId，过期 409 VERSION_CONFLICT。版本号从 1 顺增，重复内容也允许新建。锁顺序、归档时移除选择、运行和意见规则见主文档 §3、§5、§6。禁止硬删除或更新既有版本的原文。PostgreSQL 约束无法验证 jsonb 内全部引用，必须由应用层在事务中检查。禁止记录完整 Prompt 或数据库凭据。

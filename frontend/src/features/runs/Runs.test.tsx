@@ -10,8 +10,8 @@ import {
 } from "@testing-library/react";
 import { test, expect, vi, afterEach } from "vitest";
 import Studio from "../../pages/studio/Studio";
-import { RunMetrics } from "./Runs";
-import { submitRun } from "./useRunner";
+import { RunMetrics, RunControls } from "./Runs";
+import { submitRun, useRunner } from "./useRunner";
 
 const ok = (data: unknown) => ({
   ok: true,
@@ -148,3 +148,31 @@ test("metrics distinguish absent usage from zero and hide unfinished totals", ()
   view.rerender(<RunMetrics run={{ ...run, status: "RUNNING" }} />);
   expect(view.container.textContent).toBe("");
 });
+
+test("increment uses the adopted or explicitly selected base and supports full generation", async () => {
+  const computed = window.getComputedStyle.bind(window);
+  vi.stubGlobal("getComputedStyle", (el: Element) => computed(el));
+  const current = { ...ontology, latestVersionId: "12", adoptedVersionId: "10",
+    sourceCount: 2, conceptCount: 1, relationCount: 0, updatedAt: "" };
+  const estimates: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/model-versions")) return ok([{ modelVersionId: "9" }]);
+    estimates.push(JSON.parse(String(init.body)));
+    return ok({ fits: true, inputTokens: 10, reservedOutput: 50, contextLimit: 600,
+      outputLimit: 100, findings: [] });
+  });
+  function Controls() {
+    const runner = useRunner("/7", current);
+    return <RunControls runner={runner} ontology={current} dirty={false} disabled={false} review={false} />;
+  }
+  render(<QueryClientProvider client={new QueryClient()}><Controls /></QueryClientProvider>);
+  const select = screen.getByRole<HTMLSelectElement>("combobox", { name: /构建方式/ });
+  expect(select.value).toBe("10");
+  await screen.findByText("增量 · 起点 #9");
+  fireEvent.change(select, { target: { value: "" } });
+  expect(screen.getByText("分析疑问")).toBeTruthy();
+  fireEvent.change(select, { target: { value: "9" } });
+  fireEvent.click(screen.getByText("增量构建"));
+  await screen.findByText("增量构建 · 起点 #9");
+  expect(estimates).toEqual([{ task: "INCREMENT", revision: 2, baseVersionId: "9" }]);
+}, 15000);

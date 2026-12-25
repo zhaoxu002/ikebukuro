@@ -64,11 +64,12 @@ CREATE INDEX markdown_pending ON markdown_job(id) WHERE status='QUEUED';
 CREATE TABLE generation_run (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   ontology_id bigint NOT NULL REFERENCES ontology(id),
-  task text NOT NULL CHECK (task IN ('CLARIFY','GENERATE','REVISE')),
+  task text NOT NULL CHECK (task IN ('CLARIFY','GENERATE','REVISE','INCREMENT')),
   base_version_id bigint,
   questions jsonb,
+  delta jsonb,
   UNIQUE(ontology_id,id),
-  CHECK ((task='REVISE') = (base_version_id IS NOT NULL)),
+  CONSTRAINT run_base_required CHECK ((task IN ('REVISE','INCREMENT')) = (base_version_id IS NOT NULL)),
   request_key varchar(64) NOT NULL CHECK (request_key ~ '^[A-Za-z0-9_-]{1,64}$'),
   request_hash text NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
   snapshot jsonb NOT NULL CHECK (jsonb_typeof(snapshot)='object'),
@@ -94,7 +95,8 @@ CREATE TABLE model_version (
 CREATE UNIQUE INDEX one_active_run ON generation_run(ontology_id)
  WHERE status IN ('QUEUED','RUNNING');
 ALTER TABLE generation_run ADD CONSTRAINT valid_question_result CHECK (
- ((task='CLARIFY' AND status='SUCCEEDED') = (questions IS NOT NULL))
+ ((task='CLARIFY' AND status='SUCCEEDED') OR questions IS NULL OR (task='INCREMENT' AND status='SUCCEEDED'))
+ AND (task<>'CLARIFY' OR status<>'SUCCEEDED' OR questions IS NOT NULL)
  AND (questions IS NULL OR jsonb_typeof(questions)='object'));
 ALTER TABLE generation_run ADD FOREIGN KEY(ontology_id,base_version_id)
  REFERENCES model_version(ontology_id,id);
