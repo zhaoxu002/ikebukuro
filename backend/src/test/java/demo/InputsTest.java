@@ -55,6 +55,15 @@ class InputsTest {
         return parseJson(snap.at("/payload/messages/1/content").asText());
     }
 
+    @Test void ruleGuidanceAppliesToAllModelingTasks() throws Exception {
+        var prompt=new InputsPrompt();
+        for(String task:List.of("GENERATE","REVISE","INCREMENT","CLARIFY")) {
+            String system=prompt.payload("test",task,100,(ObjectNode)parseJson("{}"))
+                .at("/messages/0/content").asText();
+            assertEquals(!task.equals("CLARIFY"),system.contains("禁止 conditionText"));
+        }
+    }
+
     @Test void sealedContextAndMatchingEstimate() throws Exception {
         var snap=snapshot("GENERATE",200000,30000);
         assertEquals("492",snap.at("/refs/S1.C1/versionId").asText());

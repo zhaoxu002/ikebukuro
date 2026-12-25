@@ -18,6 +18,46 @@ class RulesTest {
     void check() {
         new Validation().check(draft,Store.parseJson("{\"fragments\":[{\"id\":\"S1\"},{\"id\":\"S2\"}]}"));
     }
+    void invalid(String path,String reason) {
+        var error=assertThrows(Validation.Invalid.class,this::check);
+        assertEquals("INVALID_SHAPE",error.code);
+        assertEquals(path,error.path);
+        assertTrue(error.getMessage().contains(reason),error::getMessage);
+    }
+
+    @Test void pinpointSecondPolicyFailure() {
+        var policy=(ObjectNode)draft.at("/policies/0").deepCopy();
+        draft.withArray("policies").add(policy.put("key","Review"));
+        policy.put("conditionText","需复核");
+        invalid("/policies/1/conditionText","只能填写一个");
+        policy.remove("when");
+        policy.put("modality","SHOULD");
+        invalid("/policies/1/modality","MUST_NOT");
+        policy.put("modality","MAY").put("actor","Unknown");
+        invalid("/policies/1/actor","概念 key");
+        policy.remove("actor");
+        policy.remove("exceptions");
+        invalid("/policies/1/exceptions","MISSING");
+        policy.putArray("exceptions");
+        check();
+    }
+
+    @Test void distinguishPropertyFailures() {
+        var rule=(ObjectNode)draft.at("/constraints/0");
+        String path="/constraints/0/property";
+        rule.putArray("property");
+        invalid(path,"ARRAY");
+        rule.put("property","missing");
+        invalid(path,"未找到");
+        draft.withArray("concepts").addObject().put("key","Vendor").put("label","供应商")
+            .putArray("evidenceIds").add("S1");
+        rule.put("property","amount").put("scope","Vendor");
+        invalid(path,"Order");
+        rule.put("scope","Order").put("kind","BEFORE").put("other","end");
+        rule.remove(List.of("min","max"));
+        invalid(path,"dateTime");
+    }
+
     @Test void roundtrip() {
         check();
         var p=Codec.roundTrip(draft,List.of());

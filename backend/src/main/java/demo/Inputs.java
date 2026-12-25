@@ -52,7 +52,7 @@ class Inputs {
         String goal=(String)row.get("goal");
         JsonNode ws=parseJson(row.get("workspace").toString());
         var snap=JsonNodeFactory.instance.objectNode().put("namespace",(String)row.get("namespace"))
-            .put("goal",goal).put("modelName",model).put("promptVersion","v2.2").put("formatterVersion","compact-1");
+            .put("goal",goal).put("modelName",model).put("promptVersion","v2.3").put("formatterVersion","compact-1");
         snap.set("workspace",ws);
         snap.set("request",request.deepCopy());
         snap.putArray("feedback");

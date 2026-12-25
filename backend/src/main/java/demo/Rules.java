@@ -21,7 +21,11 @@ final class Rules {
     }
 
     static void require(boolean ok,String path) {
-        if(!ok) throw new Validation.Invalid("INVALID_SHAPE",path,"检查规则结构、类型、适用范围及依据");
+        require(ok,path,"检查规则结构、类型、适用范围及依据");
+    }
+
+    static void require(boolean ok,String path,String reason) {
+        if(!ok) throw new Validation.Invalid("INVALID_SHAPE",path,reason);
     }
 
     static void fields(JsonNode row,String path,String names) {
@@ -32,7 +36,8 @@ final class Rules {
 
     static String text(JsonNode row,String field,String path) {
         var v=row.path(field);
-        require(v.isTextual()&&!v.asText().isBlank(),path+"/"+field);
+        require(v.isTextual()&&!v.asText().isBlank(),path+"/"+field,
+            "需要非空字符串，实际为"+(v.isTextual()?"空白字符串":v.getNodeType()));
         return v.asText();
     }
 
@@ -57,8 +62,14 @@ final class Rules {
     }
 
     JsonNode property(JsonNode row,String scope,String path) {
-        var prop=properties.get(text(row,"property",path));
-        require(prop!=null&&subtype(scope,prop.path(prop.has("owner")?"owner":"source").asText()),path+"/property");
+        return property(row,"property",scope,path);
+    }
+
+    JsonNode property(JsonNode row,String field,String scope,String path) {
+        var prop=properties.get(text(row,field,path));
+        require(prop!=null,path+"/"+field,"未找到该属性或关系，请引用 dataProperties 或 relations 中已声明的 key");
+        String owner=prop.path(prop.has("owner")?"owner":"source").asText();
+        require(subtype(scope,owner),path+"/"+field,"当前概念 "+scope+" 不是 "+owner+" 或其子类，无法使用该属性或关系");
         return prop;
     }
 
@@ -74,11 +85,13 @@ final class Rules {
 
     void condition(JsonNode row,String scope,String path,boolean policy) {
         if(row.has("conditionText")) {
-            require(policy&&!row.has("when"),path);
+            require(policy,path+"/conditionText","约束只能使用 when，无法结构化的条件请保留为文字政策");
+            require(!row.has("when"),path+"/conditionText","when 和 conditionText 只能填写一个，使用文字条件时请省略 when");
             text(row,"conditionText",path);
             return;
         }
-        require(row.path("when").isArray(),path+"/when");
+        require(row.path("when").isArray(),path+"/when",
+            policy?"请提供 when 数组或 conditionText 文字条件，无条件政策用 when=[]":"约束必须提供 when 数组，无条件时用 []");
         int i=0;
         for(var c:row.get("when")) {
             var p=path+"/when/"+i++;
@@ -112,16 +125,19 @@ final class Rules {
                 condition(row,scope,path,policy);
                 if(policy) {
                     fields(row,path,"key scope when conditionText modality requirement actor exceptions evidenceIds");
-                    require(Set.of("MUST","MUST_NOT","MAY").contains(text(row,"modality",path)),path);
+                    require(Set.of("MUST","MUST_NOT","MAY").contains(text(row,"modality",path)),
+                        path+"/modality","政策 modality 只能是 MUST、MUST_NOT 或 MAY");
                     text(row,"requirement",path);
-                    if(row.has("actor")) require(concepts.contains(text(row,"actor",path)),path);
-                    require(row.path("exceptions").isArray(),path);
+                    if(row.has("actor")) require(concepts.contains(text(row,"actor",path)),
+                        path+"/actor","actor 必须引用已声明的概念 key，未指定角色时请省略该字段");
+                    require(row.path("exceptions").isArray(),path+"/exceptions",
+                        "exceptions 必须是数组，无例外时用 []，实际为"+row.path("exceptions").getNodeType());
                     int j=0;
                     for(var e:row.get("exceptions")) {
                         String p=path+"/exceptions/"+j++;
                         fields(e,p,"when conditionText effect evidenceIds");
                         condition(e,scope,p,true);
-                        require(e.has("conditionText")||!e.path("when").isEmpty(),p);
+                        require(e.has("conditionText")||!e.path("when").isEmpty(),p+"/when","例外必须有非空条件");
                         text(e,"effect",p);
                         sources(e,p);
                     }
@@ -152,6 +168,8 @@ final class Rules {
     }
 
     void constraint(JsonNode row,String scope,String path) {
+        require(Set.of("COUNT","IN","RANGE","DISJOINT","BEFORE").contains(text(row,"kind",path)),
+            path+"/kind","约束 kind 只能是 COUNT、IN、RANGE、DISJOINT 或 BEFORE");
         if(row.path("kind").asText().equals("DISJOINT")) {
             fields(row,path,"key scope kind other when evidenceIds");
             String other=text(row,"other",path);
@@ -164,9 +182,9 @@ final class Rules {
             String other=text(row,"other",path);
             require(!other.equals(row.path("property").asText()),path);
             for(String field:List.of("property","other")) {
-                var prop=properties.get(text(row,field,path));
-                require(prop!=null&&prop.path("dataType").asText().equals("dateTime")
-                    &&subtype(scope,prop.get("owner").asText()),path+"/"+field);
+                var prop=property(row,field,scope,path);
+                require(prop.path("dataType").asText().equals("dateTime"),path+"/"+field,
+                    "BEFORE 必须引用 dateTime 类型的数据属性");
             }
             return;
         }
@@ -196,7 +214,7 @@ final class Rules {
             return;
         }
         fields(row,path,"key scope kind property when min max evidenceIds");
-        require(text(row,"kind",path).equals("COUNT")&&(row.has("min")||row.has("max")),path);
+        require(row.has("min")||row.has("max"),path,"COUNT 至少需要 min 或 max");
         for(var k:List.of("min","max")) if(row.has(k))
             require(row.get(k).isInt()&&row.get(k).intValue()>=0,path+"/"+k);
         require(row.path("min").asInt()<=row.path("max").asInt(Integer.MAX_VALUE),path);

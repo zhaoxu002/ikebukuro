@@ -106,7 +106,7 @@ class RunWorker {
                 } else {
                     coverage=content instanceof ObjectNode obj ? obj.remove("coverage") : null;
                 }
-                if (Set.of("v2.1","v2.2").contains(job.snapshot().path("promptVersion").asText())
+                if (Set.of("v2.1","v2.2","v2.3").contains(job.snapshot().path("promptVersion").asText())
                     && !content.has("schemaVersion")) throw invalid("/schemaVersion");
                 var warnings=new Validation().check(content,context);
                 warnings.addAll(notes);

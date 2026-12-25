@@ -1,6 +1,6 @@
 # ModelDraft v2 使用与验收
 
-正式 p1 环境沿用 README 的数据库和启动步骤。已有后台解析版无需迁移。历史四组草稿仍按原格式读取。新生成和修订使用 v2.1 提示词，要求 schemaVersion 为 2，并返回 constraints、policies 两个数组。旧版 demo 固定样例继续用于兼容测试。
+正式 p1 环境沿用 README 的数据库和启动步骤。已有后台解析版无需迁移。历史四组草稿仍按原格式读取。新生成和修订使用 v2.3 提示词，要求 schemaVersion 为 2，并返回 constraints、policies 两个数组。旧版 demo 固定样例继续用于兼容测试。
 
 ## 从采购制度到样例校验
 

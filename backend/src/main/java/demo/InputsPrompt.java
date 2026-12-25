@@ -23,11 +23,12 @@ final class InputsPrompt {
         Object contract=yaml.load(read("contracts/Ontology-Sources.openapi.yaml"));
         var models=new ObjectMapper().valueToTree(contract).at("/components/schemas");
         String common=read("prompts/common.md");
+        String modeling=common+"\n"+read("prompts/rules.md");
         messages=Map.of(
             "CLARIFY", compile(common, "clarify", models,"Questions","questions"),
-            "INCREMENT", String.join("\n",common,read("prompts/increment.md"),schema(models,"ModelDelta").toString()),
-            "GENERATE", compile(common, "generate", models,"ModelDraft","draft"),
-            "REVISE", compile(common+"\n"+read("prompts/generate.md"), "revise", models,"ModelDraft","draft"));
+            "INCREMENT", String.join("\n",modeling,read("prompts/increment.md"),schema(models,"ModelDelta").toString()),
+            "GENERATE", compile(modeling, "generate", models,"ModelDraft","draft"),
+            "REVISE", compile(modeling+"\n"+read("prompts/generate.md"), "revise", models,"ModelDraft","draft"));
     }
 
     private static String read(String path) throws IOException {
