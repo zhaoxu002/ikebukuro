@@ -1,5 +1,8 @@
 package demo;
 
+import demo.sources.parser.MarkdownParser;
+import demo.sources.parser.SqlParser;
+
 import static demo.Store.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 

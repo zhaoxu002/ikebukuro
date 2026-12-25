@@ -125,8 +125,26 @@ curl -H 'Content-Type: application/json' --data-binary @fixtures/draft.json http
 
 验收结果见 [P0](docs/P0.md)、[P1](docs/P1.md)、[P2](docs/P2.md)、[P3](docs/P3.md) 和 [P4](docs/P4.md)。
 
+## 代码导航
+
+前端在 `frontend/` 运行 npm 命令，后端在 `backend/` 运行 Maven Wrapper。启动方式和接口路径保持不变。
+
+| 要修改的功能 | 前端（frontend/src） | 后端（backend/src/main/java/demo） |
+|---|---|---|
+| 入口、主题、全局配置 | app/main.tsx | Application.java |
+| 本体目录和工作区 | pages/studio | Ontologies.java、Store.java |
+| 资料导入、批量解析 | features/materials | Sources.java、MarkdownJobs.java、sources/parser |
+| 澄清、生成、轮询和重试 | features/runs | Runs.java、RunWorker.java、Inputs.java |
+| 版本、比较和反馈 | features/review | Versions.java、Diffs.java、Feedback.java |
+| 图谱与模型类型 | features/graph、domain/model.ts | Validation.java、Rules.java、Codec.java |
+| 演示页 | features/demo | DemoController.java、FakeGenerator.java |
+
+页面负责组合功能。各功能的组件、状态逻辑、专属样式和测试放在一起。跨功能数据类型放在 `domain/`，通用请求、请求状态组件和共用样式分别放在 `shared/api`、`shared/ui`、`shared/styles`。正式页面与演示页都依赖图谱模块。图谱模块不引用页面。
+
+后端按 Maven 约定在 `src/test/java` 下镜像生产包名。Markdown 和 SQL 解析入口为 `demo.sources.parser` 下的两个静态 parse 方法，解析器无需数据库或 Spring 上下文。
+
 ## 前端样式
 
-React 19 和 Ant Design 6 的主题统一在 `frontend/main.tsx` 的 ConfigProvider 配置。组件优先使用 antd 的语义化 `classNames` 和 `styles`，业务样式放在同目录的 `*.module.css` 中，通过 `clsx` 组合类名。Vite 直接支持 CSS Modules，无需额外插件。
+React 19 和 Ant Design 6 的主题统一在 `frontend/src/app/main.tsx` 的 ConfigProvider 配置。组件优先使用 antd 的语义化 `classNames` 和 `styles`，业务样式放在同目录的 `*.module.css` 中，通过 `clsx` 组合类名。Vite 直接支持 CSS Modules，无需额外插件。
 
 `global.css` 只处理页面基线。工作台共享布局使用 `Studio.module.css`，版本比较和演示页各自使用独立模块。原生 CSS 变量可复用主题色，例如 `var(--ant-color-primary, #087b73)`。需要覆盖 antd 内部类时，在局部类下使用 `:global(...)`。滚动定位使用稳定的 data 属性，避免依赖打包后的类名。

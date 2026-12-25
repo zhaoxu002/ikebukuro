@@ -1,5 +1,7 @@
 package demo;
 
+import demo.sources.parser.MarkdownParser;
+
 import static demo.Store.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.HashSet;
