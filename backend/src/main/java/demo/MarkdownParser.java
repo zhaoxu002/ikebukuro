@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 final class MarkdownParser {
     private static final Pattern ATX = Pattern.compile(" {0,3}(#{1,6})(?:[ \\t]+|$)");
     private static final Pattern SETEXT = Pattern.compile(" {0,3}(=+|-+)[ \\t]*");
-    private static final Pattern FENCE = Pattern.compile(" {0,3}(`{3,}+|~{3,}+)");
+    static final Pattern FENCE = Pattern.compile(" {0,3}(`{3,}+|~{3,}+)");
     // Omit the entire affected section, including any table or code sample in it.
     private static final Pattern SENSITIVE = Pattern.compile(
         "(?i)\\binsert\\b\\s++into\\b|-----BEGIN [A-Z ]*PRIVATE KEY-----"
@@ -32,6 +32,14 @@ final class MarkdownParser {
         return new MarkdownParser(text).scan();
     }
 
+    static String nextFence(String fence, String body, java.util.regex.Matcher marker) {
+        String run = marker.group(1);
+        String suffix = body.substring(marker.end());
+        if (fence == null && (run.charAt(0) == '~' || !suffix.contains("`"))) return run;
+        else if (fence != null && run.startsWith(fence) && suffix.isBlank()) return null;
+        return fence;
+    }
+
     private ObjectNode scan() {
         int line = 0, previous = -1;
         String fence = null;
@@ -48,10 +56,7 @@ final class MarkdownParser {
             var heading = ATX.matcher(body);
             var underline = SETEXT.matcher(body);
             if (marker.lookingAt()) {
-                String run = marker.group(1);
-                String suffix = body.substring(marker.end());
-                if (fence == null && (run.charAt(0) == '~' || !suffix.contains("`"))) fence = run;
-                else if (fence != null && run.startsWith(fence) && suffix.isBlank()) fence = null;
+                fence = nextFence(fence,body,marker);
                 previous = -1;
             } else if (fence != null || body.isBlank() || body.startsWith("    ") || body.startsWith("\t")) {
                 previous = -1;

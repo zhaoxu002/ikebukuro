@@ -65,7 +65,7 @@ class Inputs {
         for(var fragment:input.get("fragments")) {
             int n=0;
             for(var hint:fragment.path("knowledgeHints"))
-                hints.set(fragment.get("id").asText()+"#"+n++,hint);
+                hints.set(fragment.get("id").asText()+"#"+n++,hint.isObject() ? hint.required("statement") : hint);
         }
         var answers=snap.putArray("answers");
         var sent=input.putArray("answers");
@@ -173,7 +173,13 @@ class Inputs {
                     section.set("titlePath",f.required("titlePath"));
                     if (f.has("knowledge")) {
                         var hints=section.putArray("knowledgeHints");
-                        for (var point:f.get("knowledge")) hints.add(point.required("statement"));
+                        for (var point:f.get("knowledge")) {
+                            if (point.has("type") || point.has("origin")) {
+                                var hint = (ObjectNode)point.deepCopy();
+                                hint.remove("quote");
+                                hints.add(hint);
+                            } else hints.add(point.required("statement"));
+                        }
                     }
                 }
                 continue;

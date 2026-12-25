@@ -44,7 +44,9 @@ final class InputsPrompt {
         }
         return String.join("\n",common,read("prompts/"+task+".md"),
             "本次可引用的短 ID 只来自用户消息 goal、fragments（含 items）和 answers 的 id 字段。",
-            "章节的 knowledgeHints 是模型生成的待核实提示，不能用作证据。请核对 text 原文，仅引用原文章节的 id。",
+            "章节的 knowledgeHints 是待核实提示，不能用作证据。请核对 text 原文，仅引用原文章节的 id。",
+            "每个提示只占一个序号。旧版字符串和 origin=TABLE 补录没有分类。ENTITY 为实体，RELATION 按 subject → predicate → object 核对方向。",
+            "RULE 为规则，CONDITION 为触发条件，EXCEPTION 为例外。核对 subject、condition、exception 和 effect 的作用范围，禁止把有条件的结果推广为普遍规则。",
             "输出 JSON Schema",contract.toString(),
             "以下示例仅说明格式，示例中的证据 ID 不属于本次输入。",read("fixtures/"+fixture+".json"));
     }

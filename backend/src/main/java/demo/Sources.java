@@ -203,7 +203,7 @@ class Sources {
                 if (sid != null) checkBase(oid, sid, base);
             });
             knowledge.enrich(text,parsed);
-            parser = "markdown-llm-1";
+            parser = MarkdownKnowledge.VERSION;
         }
         return new Document(text,hash(encoded),parsed,parser);
     }
@@ -212,7 +212,7 @@ class Sources {
     public long publish(long oid, long sid, long input, String text, ObjectNode parsed) {
         store.lock(oid);
         var source = checkBase(oid, sid, Long.toString(input));
-        var document = new Document(text, hash(text.getBytes(UTF_8)), parsed, "markdown-llm-1");
+        var document = new Document(text, hash(text.getBytes(UTF_8)), parsed, MarkdownKnowledge.VERSION);
         return id(append(oid, sid, source.at("/current/versionNo").asInt()+1, document)
             .at("/current/versionId").asText());
     }

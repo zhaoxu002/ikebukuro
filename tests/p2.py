@@ -59,7 +59,7 @@ class Mock(ThreadingHTTPServer):
 
         system, user = request["messages"]
         if "sections" in json.loads(user["content"]):
-            payload = {"points": [{"id": "M1", "statement": "订单需要审批",
+            payload = {"points": [{"id": "M1", "type": "RULE", "subject": "订单", "effect": "需审批", "statement": "订单需要审批",
                                    "quote": "虚构" if mode == "bad_quote" else "需审批"}]}
         elif CLARIFY in system["content"]:
             questions = [QUESTION]
@@ -340,7 +340,8 @@ def markdown(server):
     assert sent == {"sections": [{"id": "M1", "titlePath": ["订单📎"], "text": raw.split("# 受限")[0]}]}
     source = path + "/" + doc["sourceId"]
     sections, quotes = p1.inspect_version(source, doc, raw, "PARTIAL")
-    assert sections[0]["knowledge"] == [{"statement": "订单需要审批", "quote": "需审批"}]
+    hint = {"type": "RULE", "subject": "订单", "effect": "需审批", "statement": "订单需要审批"}
+    assert sections[0]["knowledge"] == [dict(hint, quote="需审批")]
     vid = doc["current"]["versionId"]
     versions = source + "/versions"
     replace = {"baseVersionId": vid, "content": raw, "parseMode": "LLM"}
@@ -369,13 +370,13 @@ def markdown(server):
     assert p1.get(source) == winning
     server.mode = "normal"
     latest = p1.call("POST", versions, 201, dict(replace, baseVersionId=winning["current"]["versionId"]))
-    assert latest["current"]["parserVersion"] == "markdown-llm-1"
+    assert latest["current"]["parserVersion"] == "markdown-llm-3"
     assert latest["current"]["versionNo"] == 4
     ws = dict(p1.EMPTY, sourceVersionIds=[vid], allowPartial=True)
     saved = p1.call("PUT", a, 200, dict(create, revision=1, workspace=ws))
     wait(a, api(a + "/runs", {"task": "GENERATE", "revision": saved["revision"]}, 202, uuid4().hex))
     section = json.loads(server.requests[-1]["messages"][1]["content"])["fragments"][0]
-    assert section["text"] == quotes[0] and section["knowledgeHints"] == ["订单需要审批"]
+    assert section["text"] == quotes[0] and section["knowledgeHints"] == [hint]
     p1.call("DELETE", a + "?revision=" + str(saved["revision"]), 204)
     print("PASS Markdown knowledge, safe excerpts, version atomicity and generation hints")
 
