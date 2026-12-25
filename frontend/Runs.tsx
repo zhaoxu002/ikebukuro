@@ -1,3 +1,5 @@
+import clsx from "clsx";
+import styles from "./Studio.module.css";
 import React, { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Modal, Spin, Tag } from "antd";
@@ -94,7 +96,7 @@ export function useRunner(path: string, o?: Ontology) {
     onError: (_error, request) => {
       if (request.task === "REVISE") {
         requestAnimationFrame(() =>
-          document.querySelector(".run-controls")?.scrollIntoView?.(),
+          document.querySelector("[data-run-controls]")?.scrollIntoView?.(),
         );
       }
     },
@@ -180,7 +182,7 @@ export function RunMetrics({ run }: { run: Run }) {
   if (active(run) || !run.modelName) return null;
   const usage = run.usage;
   return (
-    <p className="run-metrics">
+    <p className={styles.runMetrics}>
       任务 #{run.runId} · {run.modelName} · 总耗时（含排队）
       {run.durationMs == null ? "未知" : run.durationMs + " ms"} ·{" "}
       {usage
@@ -234,7 +236,7 @@ export function VersionMetrics({ path, runId }: { path: string; runId: string })
   if (!run) return null;
   return (
     <>
-      <div className="review-bar">
+      <div className={styles.reviewBar}>
         <RunMetrics run={run} />
         <Button
           size="small"
@@ -268,9 +270,9 @@ export function RunControls({
   const locked = disabled || dirty;
   const retry = run?.task;
   return (
-    <div className="sheet run-controls">
+    <div data-run-controls="" className={clsx(styles.sheet, styles.runControls)}>
       {!review && (
-        <div className="strip">
+        <div className={styles.strip}>
           <div>
             <h2>构建本体</h2>
             <small>
@@ -281,7 +283,7 @@ export function RunControls({
                   : "可直接生成，或先分析需要澄清的问题。提交前可查看用量估算。"}
             </small>
           </div>
-          <div className="actions">
+          <div className={styles.actions}>
             <Button disabled={locked} onClick={() => prepare("CLARIFY")}>
               分析疑问
             </Button>
@@ -301,7 +303,7 @@ export function RunControls({
           type="info"
           icon={<Spin size="small" />}
           showIcon
-          message={
+          title={
             "任务 #" +
             ontology.activeRunId +
             (run?.status === "QUEUED" ? " 排队中" : " 处理中") +
@@ -312,7 +314,7 @@ export function RunControls({
       {run?.status === "FAILED" && (
         <Alert
           type="error"
-          message={"任务 #" + run.runId + " 失败"}
+          title={"任务 #" + run.runId + " 失败"}
           description={notes(run.findings)}
           action={
             retry && retry !== "REVISE" ? (
@@ -336,7 +338,7 @@ export function RunControls({
         />
       )}
       {run?.status === "SUCCEEDED" && run.findings.length > 0 && (
-        <Alert type="warning" message={notes(run.findings)} />
+        <Alert type="warning" title={notes(run.findings)} />
       )}
       {plan && budget && !dirty && (
         <Modal
@@ -363,12 +365,12 @@ export function RunControls({
           cancelButtonProps={{ disabled: submit.isPending }}
           closable={!submit.isPending}
           keyboard={!submit.isPending}
-          maskClosable={false}
+          mask={{ closable: false }}
         >
           <Alert
             showIcon
             type={budget.fits ? "info" : "warning"}
-            message={budget.fits ? "预计用量" : "超过预算，请减少输入"}
+            title={budget.fits ? "预计用量" : "超过预算，请减少输入"}
             description={
               <>
                 输入 {budget.inputTokens} ＋ 预留输出 {budget.reservedOutput} /
@@ -411,7 +413,7 @@ function Evidence({ path, id }: { path: string; id: string }) {
           <Failure error={result.error} />
           {result.isLoading && <Spin size="small" />}
           {result.data && (
-            <div className="quote">
+            <div className={styles.quote}>
               <b>{result.data.name || "建模目标"}</b>
               <div>{result.data.quote}</div>
             </div>
@@ -452,7 +454,7 @@ export function Answers({
   const questions = run.result.questions;
   if (!questions.length)
     return (
-      <Alert type="success" message="没有需要澄清的问题，可直接生成初稿。" />
+      <Alert type="success" title="没有需要澄清的问题，可直接生成初稿。" />
     );
   const answers = run.runId === saved ? w.decisions : [];
   function updated(next: Decision[]): Workspace {
@@ -462,8 +464,8 @@ export function Answers({
     (a) => a.state === "ANSWERED" && !a.text?.trim(),
   );
   return (
-    <div className="sheet questions">
-      <div className="strip">
+    <div className={clsx(styles.sheet, styles.questions)}>
+      <div className={styles.strip}>
         <h2>澄清问题 · {questions.length}</h2>
         <small>未填写的问题按跳过处理，仅明确回答会作为依据。</small>
       </div>
@@ -480,7 +482,7 @@ export function Answers({
           );
         }
         return (
-          <div className="question" key={q.questionId}>
+          <div className={styles.question} key={q.questionId}>
             <b>
               {i + 1}. {q.question}
             </b>
@@ -492,7 +494,7 @@ export function Answers({
                 path={path + "/runs/" + run.runId}
               />
             ))}
-            <div className="choices">
+            <div className={styles.choices}>
               {q.options.map((x) => (
                 <Button
                   disabled={disabled}
@@ -529,7 +531,7 @@ export function Answers({
           </div>
         );
       })}
-      <div className="choices">
+      <div className={styles.choices}>
         <Button
           type="primary"
           disabled={disabled || incomplete}

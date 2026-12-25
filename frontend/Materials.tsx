@@ -1,3 +1,4 @@
+import styles from "./Studio.module.css";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Alert,
@@ -108,7 +109,7 @@ function ImportDialog({
       }}
       onOk={() => save.mutate()}
     >
-      <div className="studio-form">
+      <div className={styles.studioForm}>
         {!original && <label>
           选择 UTF-8 文件，或直接粘贴原文（最多 5 MiB）
           <input
@@ -122,7 +123,7 @@ function ImportDialog({
             }}
           />
         </label>}
-        <div className="strip">
+        <div className={styles.strip}>
           <Input
             placeholder="资料名称"
             aria-label="资料名称"
@@ -158,7 +159,7 @@ function ImportDialog({
             </Radio.Group>
             {smart ? (
               <Alert type="warning" showIcon
-                message="将把过滤后的章节发送至后端配置的 DeepSeek 服务，提取知识点并消耗模型额度。请确认资料允许外发。"
+                title="将把过滤后的章节发送至后端配置的 DeepSeek 服务，提取知识点并消耗模型额度。请确认资料允许外发。"
               />
             ) : <small>按标题整理章节，保留原文，导入时不调用模型。</small>}
           </>
@@ -180,7 +181,7 @@ function ImportDialog({
             当前为 v{source.current.versionNo}，替换后可继续查看和使用历史版本。
           </small>
         )}
-        {problem && <Alert type="error" message={problem} />}
+        {problem && <Alert type="error" title={problem} />}
         <Failure error={save.error} />
       </div>
     </Modal>
@@ -231,12 +232,12 @@ function Preview({ version }: { version: Version }) {
         {version.parserVersion}　·　{version.fragmentCount} 个片段　·　
         {version.issueCount} 条提示
       </small>
-      <div className="preview">
+      <div className={styles.preview}>
         <div>
           {issues.map((issue, i) => (
             <button
               type="button"
-              className="issue"
+              className={styles.issue}
               key={i}
               disabled={!issue.span}
               onClick={() => setSpan(issue.span)}
@@ -256,7 +257,7 @@ function Preview({ version }: { version: Version }) {
                 >
                   {describe(f)}
                   {f.knowledge?.map((point, i) => (
-                    <span key={i} style={{ display: "block" }}>
+                    <span key={i} className={styles.line}>
                       AI 提取 · {point.statement}
                       <small>原文「{point.quote}」</small>
                     </span>
@@ -366,8 +367,8 @@ export default function Materials({
     .filter(item => !item.picked && item.available)
     .map(item => item.shown.versionId);
   return (
-    <div className="sheet">
-      <div className="strip">
+    <div className={styles.sheet}>
+      <div className={styles.strip}>
         <h2>知识资料 · {sources.length}</h2>
         {sources.length > 0 && (
           <Button
@@ -388,7 +389,7 @@ export default function Materials({
       </div>
       {batch && <MarkdownBatch base={base} sources={sources} disabled={locked} initialSelection={batch} close={() => setBatch(undefined)} />}
       {pending > 0 && <Alert type="info" showIcon
-        message={`还有 ${pending} 份资料正在排队或解析，可继续导入。解析结束后可提交建模任务。`} />}
+        title={`还有 ${pending} 份资料正在排队或解析，可继续导入。解析结束后可提交建模任务。`} />}
       <Failure
         error={archive.error || histories.find((q) => q.error)?.error || null}
       />
@@ -397,8 +398,8 @@ export default function Materials({
       )}
       {items.map(({ s, rows, picked, shown, available }) => {
         return (
-          <div key={s.sourceId} className="source">
-            <div className="strip">
+          <div key={s.sourceId} className={styles.source}>
+            <div className={styles.strip}>
               <Checkbox
                 checked={!!picked}
                 disabled={locked || !rows.length || (!picked && !available)}
@@ -449,7 +450,7 @@ export default function Materials({
             {shown.parseStatus === "FAILED" && (
               <p>该版本无法选入，请查看解析提示或更换版本。</p>
             )}
-            <div className="actions">
+            <div className={styles.actions}>
               <Button
                 type="link"
                 onClick={() => open(s.sourceId, shown.versionId)}
@@ -500,8 +501,8 @@ export default function Materials({
           title={source.name}
           onCancel={() => open("", "")}
         >
-          <div className="studio-form">
-            <div className="strip">
+          <div className={styles.studioForm}>
+            <div className={styles.strip}>
               <Select
                 aria-label="历史版本"
                 value={v}
@@ -555,7 +556,7 @@ export default function Materials({
               !workspace.allowPartial && (
                 <Alert
                   type="warning"
-                  message="选入前请在建模设置中允许部分解析。"
+                  title="选入前请在建模设置中允许部分解析。"
                 />
               )}
             <Failure error={detail.error} />

@@ -1,0 +1,442 @@
+.studio {
+  --studio-divider: #dce5e9;
+}
+
+.studio,
+.studioForm {
+  font:
+    14px/1.6 Inter,
+    "Segoe UI",
+    "Microsoft YaHei",
+    sans-serif;
+  color: #1b2c3d;
+  overflow-wrap: anywhere;
+}
+.studio *,
+.studioForm * {
+  box-sizing: border-box;
+}
+.studio .brand,
+.studio .strip,
+.studioForm .strip,
+.studio .actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.studio .brand {
+  background: white;
+  border-bottom: 1px solid var(--studio-divider);
+  padding: 18px 4vw;
+  font-size: 16px;
+}
+.studio .brand a {
+  border-left: 1px solid var(--studio-divider);
+  padding-left: 18px;
+  margin-left: 8px;
+  font-size: 14px;
+}
+.studio a {
+  text-decoration: none;
+  color: var(--ant-color-primary, #087b73);
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+.studio .page {
+  max-width: 1380px;
+  margin: 32px auto;
+  padding: 0 4vw;
+}
+.studio .strip,
+.studioForm .strip {
+  justify-content: space-between;
+}
+.studio .page > .strip {
+  margin-bottom: 22px;
+}
+.studio h1,
+.studio h2 {
+  margin: 0;
+  font-size: 24px;
+}
+.studio h2 {
+  font-size: 17px;
+}
+.studio small,
+.studioForm small {
+  color: #617283;
+  font-size: 12px;
+}
+.studio .catalog,
+.studio .editor,
+.studioForm .preview {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 355px), 1fr));
+}
+.studio .editor,
+.studioForm .preview {
+  grid-template-columns: minmax(290px, 1fr) minmax(0, 2fr);
+  align-items: start;
+}
+.studio .sheet {
+  padding: 24px;
+  background: white;
+  border: 1px solid #e2e8ee;
+  box-shadow: 0 2px 5px #20334006;
+  border-radius: 12px;
+}
+.studio .project {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.studio .project p {
+  flex: 1;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 140px;
+}
+.studio .source {
+  border-top: 1px solid #e2e8ee;
+  margin-top: 18px;
+  padding-top: 16px;
+}
+.studio .source > .strip {
+  margin-bottom: 6px;
+}
+.studio .actions {
+  margin: 8px 0 -6px -14px;
+  gap: 0;
+}
+.studio :global(.ant-empty) {
+  padding: 40px 0;
+}
+.studio :global(.ant-alert) {
+  margin-bottom: 14px;
+}
+.studioForm > label:not(:global(.ant-checkbox-wrapper)),
+.studioForm > .strip,
+.studioForm > :global(.ant-alert),
+.studioForm > textarea {
+  display: block;
+  margin: 16px 0;
+}
+.studioForm > .strip {
+  display: flex;
+}
+.studioForm > .strip > :global(.ant-input),
+.studioForm > .strip > :global(.ant-select) {
+  flex: 1;
+  min-width: 120px;
+}
+.studioForm > .strip > :global(.ant-input) {
+  flex: 3;
+}
+.studioForm label > input,
+.studioForm label > textarea {
+  display: block;
+  margin-top: 6px;
+  max-width: 100%;
+}
+.studioForm .preview {
+  margin-top: 16px;
+}
+.studioForm .preview > div,
+.studioForm .preview pre {
+  max-height: 55vh;
+  overflow: auto;
+}
+.studioForm .preview pre {
+  margin: 0;
+  white-space: pre-wrap;
+  background: #f5f7fa;
+  padding: 18px;
+  border-radius: 8px;
+  line-height: 1.7;
+}
+.studioForm .preview button {
+  display: block;
+  width: 100%;
+  padding: 9px;
+  text-align: left;
+  background: white;
+  border: none;
+  border-radius: 6px;
+  color: #1b2c3d;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.studioForm .preview button.issue {
+  color: #9d4604;
+  background: #fff7e8;
+  margin-bottom: 6px;
+}
+.studioForm .preview button:hover,
+.studioForm .preview button[aria-pressed="true"] {
+  background: #e4f5f1;
+  color: var(--ant-color-primary, #087b73);
+}
+.studioForm .preview small {
+  display: block;
+}
+.studioForm mark {
+  background: #ffe184;
+}
+@media (max-width: 810px) {
+  .studio .editor,
+  .studioForm .preview {
+    grid-template-columns: 1fr;
+  }
+  .studioForm .preview > div {
+    max-height: 25vh;
+  }
+  .studioForm .preview pre {
+    max-height: 35vh;
+  }
+  .studio .sheet {
+    padding: 16px;
+  }
+}
+.studio .runControls,
+.studio .questions,
+.studio .editor {
+  margin: 20px 0;
+}
+.studio .runControls:empty {
+  display: none;
+}
+.studio .runControls :global(.ant-alert) {
+  margin: 16px 0 0;
+}
+.studio .runControls .actions {
+  gap: 10px;
+  margin: 0;
+}
+.studio .quote {
+  padding: 16px;
+  background: #f4f7fa;
+  border-radius: 8px;
+  margin: 12px 0;
+}
+.studio .quote {
+  white-space: pre-wrap;
+  max-height: 250px;
+  overflow: auto;
+}
+.studio .question {
+  padding: 18px 0;
+  border-top: 1px solid #e2e8ee;
+  margin-top: 14px;
+}
+.studio .question p {
+  color: #4f6172;
+  margin: 6px 0 12px;
+}
+.studio .choices {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.studio .choices button {
+  white-space: normal;
+  height: auto;
+  text-align: left;
+  padding: 6px 12px;
+}
+.studio .workflow > :global(.ant-tabs-nav) :global(.ant-tabs-tab) {
+  font-weight: 600;
+  padding: 12px 4px;
+}
+.studio .stepGuide {
+  color: #4f6172;
+  margin: 4px 0 16px;
+}
+@media (max-width: 520px) {
+  .studio .workflow > :global(.ant-tabs-nav) :global(.ant-tabs-tab) {
+    font-size: 13px;
+    padding-inline: 0;
+    margin-inline-start: 0;
+  }
+  .studio .workflow > :global(.ant-tabs-nav) :global(.ant-tabs-nav-list) {
+    gap: 12px;
+  }
+}
+
+.studio .versions {
+  margin: 20px 0;
+}
+.versions .reviewSwitch {
+  margin: 14px 0 4px;
+}
+@media (max-width: 480px) {
+  .versions .reviewSwitch :global(.ant-radio-button-wrapper) {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+}
+.versions .reviewBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 10px 0;
+}
+.versions .reviewBar :global(.ant-input-affix-wrapper) {
+  max-width: 290px;
+}
+.versions .reviewBar select {
+  max-width: 100%;
+  background: white;
+  color: inherit;
+  border: 1px solid #d7e1e5;
+  border-radius: 6px;
+  padding: 7px;
+}
+.versions .reviewGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 30%);
+  gap: 18px;
+  margin-top: 15px;
+}
+.versions [data-graph] {
+  position: relative;
+  height: 430px;
+  border-radius: 9px;
+  background: radial-gradient(#dce5ef 1px, transparent 1px) 0 0/18px 18px;
+}
+.versions aside {
+  border-left: 1px solid var(--studio-divider);
+  padding: 0 15px;
+  overflow: auto;
+  max-height: 520px;
+}
+.versions h3,
+.versions h4 {
+  margin: 10px 0;
+}
+.versions aside details {
+  margin: 10px 0;
+}
+.versions summary {
+  cursor: pointer;
+  color: var(--ant-color-primary, #087b73);
+}
+.versions pre {
+  margin: 8px 0;
+  background: #f5f7fa;
+  padding: 10px;
+  white-space: pre-wrap;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.versions .reviewScroll,
+.versions .reviewResults {
+  overflow: auto;
+  max-height: 500px;
+}
+.versions .reviewResults {
+  max-height: 150px;
+}
+.versions .reviewScroll button,
+.versions .reviewLink,
+.versions .reviewResults button {
+  cursor: pointer;
+  background: white;
+  border: 0;
+  padding: 7px;
+  color: var(--ant-color-primary, #087b73);
+  border-radius: 5px;
+  text-align: left;
+  font: inherit;
+}
+.versions .reviewLink {
+  display: block;
+  margin: 5px 0;
+}
+.versions button[aria-pressed="true"],
+.versions tr[aria-selected="true"],
+.versions .reviewScroll button:hover,
+.versions .reviewResults button:hover,
+.versions .reviewLink:hover {
+  background: #e4f5f1;
+}
+.versions table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.versions th,
+.versions td {
+  border-bottom: 1px solid #e2e8ee;
+  padding: 6px;
+}
+.versions td small {
+  display: block;
+}
+@media (max-width: 850px) {
+  .versions .reviewGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .versions aside {
+    border-left: 0;
+    border-top: 1px solid var(--studio-divider);
+    padding: 12px 0;
+  }
+  .versions [data-graph] {
+    height: 330px;
+  }
+}
+.versions .feedbackPanel {
+  border-top: 1px solid var(--studio-divider);
+  margin-top: 22px;
+  padding-top: 14px;
+}
+.versions .feedbackRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 14px 8px;
+  border-bottom: 1px solid #e2e8ee;
+}
+.versions .feedbackNote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+.versions aside .feedbackNote {
+  color: #37635c;
+  padding: 8px;
+  background: #f0f9f7;
+}
+@media (max-width: 660px) {
+  .versions .feedbackRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.studio .runMetrics {
+  color: #385565;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.brandIcon {
+  font-size: 23px;
+  color: var(--ant-color-primary, #087b73);
+}
+
+.batchList {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.line {
+  display: block;
+}

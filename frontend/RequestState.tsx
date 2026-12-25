@@ -17,7 +17,7 @@ export function Failure({ error }: { error: Error | null }) {
     <Alert
       type="error"
       showIcon
-      message={error.message}
+      title={error.message}
       action={
         <Button size="small" onClick={() => location.reload()}>
           刷新页面

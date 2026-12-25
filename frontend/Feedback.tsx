@@ -1,3 +1,4 @@
+import styles from "./Studio.module.css";
 import React, { useEffect, useState } from "react";
 import { Alert, Button, Checkbox, Input, Modal, Spin, Tag } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -139,8 +140,8 @@ export function FeedbackPanel({
     drafts.some((f) => f.feedbackId === fid),
   );
   return (
-    <div id="feedback" hidden={!active} className="feedback-panel">
-      <div className="strip">
+    <div id="feedback" hidden={!active} className={styles.feedbackPanel}>
+      <div className={styles.strip}>
         <h3>继续改进 · 起点 #{id}</h3>
         <Button disabled={locked} onClick={() => open("MODEL")}>
           提整体意见
@@ -154,7 +155,7 @@ export function FeedbackPanel({
         </p>
       )}
       {entries.map((f) => (
-        <div key={f.feedbackId} className="feedback-row">
+        <div key={f.feedbackId} className={styles.feedbackRow}>
           {f.status === "DRAFT" ? (
             <Checkbox
               checked={picked(f)}
@@ -183,10 +184,10 @@ export function FeedbackPanel({
                 {title(f.target)}
               </Button>
             )}
-            <div className="feedback-note">{f.text}</div>
+            <div className={styles.feedbackNote}>{f.text}</div>
           </div>
           {f.status === "DRAFT" && (
-            <div className="actions">
+            <div className={styles.actions}>
               <Button
                 type="link"
                 disabled={locked}
@@ -205,7 +206,7 @@ export function FeedbackPanel({
           )}
         </div>
       ))}
-      <div className="review-bar">
+      <div className={styles.reviewBar}>
         <small>
           已选 {selected.length} / {drafts.length}{" "}
           条草稿。未选意见将留在此版本。
@@ -228,7 +229,7 @@ export function FeedbackPanel({
       {failed && (
         <Alert
           type="warning"
-          message={
+          title={
             retryable
               ? "上次修订失败。重试将使用上次所选意见的最新内容，也可以重新勾选后提交。"
               : "上次提交的意见已变更或撤回，请重新选择草稿。"

@@ -4,12 +4,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider, Spin } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import Studio from "./Studio";
-import "./studio.css";
+import "./global.css";
 
-const Demo = lazy(async () => {
-  await import("./style.css");
-  return import("./App");
-});
+const Demo = lazy(() => import("./App"));
 const client = new QueryClient({
   defaultOptions: {
     queries: {

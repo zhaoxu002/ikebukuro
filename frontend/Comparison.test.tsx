@@ -85,10 +85,10 @@ test("A11 compares to the direct parent, groups feedback, and resolves reused ID
   const calls = show();
   await screen.findByText("检查全部术语");
   expect(
-    screen.getByText("改为供应订单").closest(".comparison-item")?.textContent,
+    screen.getByText("改为供应订单").closest("article")?.textContent,
   ).toContain("修改");
   expect(
-    screen.getByText("复查继承").closest(".comparison-item")?.textContent,
+    screen.getByText("复查继承").closest("article")?.textContent,
   ).toContain("未变化");
   expect(screen.getByText(/其他改动/)).toBeTruthy();
   expect(screen.getByText("采购订单", { selector: "td" })).toBeTruthy();

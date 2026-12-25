@@ -124,3 +124,9 @@ curl -H 'Content-Type: application/json' --data-binary @fixtures/draft.json http
 ```
 
 验收结果见 [P0](docs/P0.md)、[P1](docs/P1.md)、[P2](docs/P2.md)、[P3](docs/P3.md) 和 [P4](docs/P4.md)。
+
+## 前端样式
+
+React 19 和 Ant Design 6 的主题统一在 `frontend/main.tsx` 的 ConfigProvider 配置。组件优先使用 antd 的语义化 `classNames` 和 `styles`，业务样式放在同目录的 `*.module.css` 中，通过 `clsx` 组合类名。Vite 直接支持 CSS Modules，无需额外插件。
+
+`global.css` 只处理页面基线。工作台共享布局使用 `Studio.module.css`，版本比较和演示页各自使用独立模块。原生 CSS 变量可复用主题色，例如 `var(--ant-color-primary, #087b73)`。需要覆盖 antd 内部类时，在局部类下使用 `:global(...)`。滚动定位使用稳定的 data 属性，避免依赖打包后的类名。

@@ -1,3 +1,5 @@
+import clsx from "clsx";
+import styles from "./Studio.module.css";
 import React, { useState, useEffect } from "react";
 import {
   Alert,
@@ -82,7 +84,7 @@ function Catalog() {
   });
   return (
     <>
-      <div className="strip">
+      <div className={styles.strip}>
         <h1>我的本体</h1>
         <Button
           type="primary"
@@ -98,14 +100,14 @@ function Catalog() {
       <Failure error={list.error || archive.error} />
       {list.isLoading && <Spin />}
       {list.data?.length === 0 && (
-        <div className="sheet">
+        <div className={styles.sheet}>
           <Empty description="还没有本体。新建本体后即可导入资料。" />
         </div>
       )}
-      <div className="catalog">
+      <div className={styles.catalog}>
         {list.data?.map((o) => (
-          <div className="sheet project" key={o.ontologyId}>
-            <div className="strip">
+          <div className={clsx(styles.sheet, styles.project)} key={o.ontologyId}>
+            <div className={styles.strip}>
               <small>
                 #{o.ontologyId}　·　
                 {new Date(o.updatedAt).toLocaleString("zh-CN")}
@@ -128,7 +130,7 @@ function Catalog() {
               <a href={"/ontologies/" + o.ontologyId}>{o.name}</a>
             </h2>
             <p>{o.goal}</p>
-            <div className="strip">
+            <div className={styles.strip}>
               <Tag color={o.activeRunId ? "blue" : undefined}>
                 {o.activeRunId
                   ? "任务运行中"
@@ -145,7 +147,7 @@ function Catalog() {
                 />
               )}
             </div>
-            <div className="strip">
+            <div className={styles.strip}>
               <small>
                 {o.sourceCount} 份资料　{o.conceptCount} 个概念　
                 {o.relationCount} 条关系
@@ -167,7 +169,7 @@ function Catalog() {
           }}
           onOk={() => create.mutate(draft)}
         >
-          <div className="studio-form">
+          <div className={styles.studioForm}>
             <Inputs
               value={draft}
               onEdit={(v) => setDraft({ ...draft, ...v })}
@@ -279,7 +281,7 @@ function Editor({ path }: { path: string }) {
   );
   const setup = (
     <>
-      <div className="strip step-guide">
+      <div className={clsx(styles.strip, styles.stepGuide)}>
         <span>
           {draft
             ? "请先保存工作区，再生成初稿。"
@@ -295,8 +297,8 @@ function Editor({ path }: { path: string }) {
           下一步：澄清与生成
         </Button>
       </div>
-      <div className="editor">
-        <div className="sheet studio-form">
+      <div className={styles.editor}>
+        <div className={clsx(styles.sheet, styles.studioForm)}>
           <h2>建模设置</h2>
           <Inputs value={o} onEdit={change} disabled={disabled} />
           <Checkbox
@@ -334,7 +336,7 @@ function Editor({ path }: { path: string }) {
   );
   return (
     <>
-      <div className="strip">
+      <div className={styles.strip}>
         <h1>{record.data?.name}</h1>
         <div>
           <Tag color={draft ? "gold" : "green"}>
@@ -352,16 +354,16 @@ function Editor({ path }: { path: string }) {
       </div>
       <Failure error={save.error || record.error || sources.error} />
       {active !== "setup" && sources.data.some(parsing) && (
-        <Alert type="info" message="资料正在后台解析，完成后可提交建模任务。请在「目标与资料」查看进度并选入新版本。" />
+        <Alert type="info" title="资料正在后台解析，完成后可提交建模任务。请在「目标与资料」查看进度并选入新版本。" />
       )}
       {o.activeRunId && active === "setup" && (
         <Alert
           type="info"
-          message="任务运行中，工作区暂时只读。可在「澄清与生成」查看进度。"
+          title="任务运行中，工作区暂时只读。可在「澄清与生成」查看进度。"
         />
       )}
       <Tabs
-        className="workflow"
+        className={styles.workflow}
         activeKey={active}
         onChange={setStep}
         items={[
@@ -373,7 +375,7 @@ function Editor({ path }: { path: string }) {
               <>
                 {active === "build" && controls}
                 {questions}
-                <div className="strip step-guide">
+                <div className={clsx(styles.strip, styles.stepGuide)}>
                   <Button onClick={() => setStep("setup")}>
                     上一步：目标与资料
                   </Button>
@@ -394,7 +396,7 @@ function Editor({ path }: { path: string }) {
             disabled: !hasModel,
             children: hasModel && (
               <>
-                <div className="strip step-guide">
+                <div className={clsx(styles.strip, styles.stepGuide)}>
                   <span>
                     {draft
                       ? "请先保存工作区，再采用版本或提交修订。"
@@ -431,14 +433,14 @@ export default function Studio() {
     /^\/ontologies\/(\d+)(?:\/versions\/\d+)?\/?$/,
   );
   return (
-    <div className="studio">
-      <div className="brand">
-        <ApartmentOutlined style={{ fontSize: 23, color: "#087b73" }} />
+    <div className={styles.studio}>
+      <div className={styles.brand}>
+        <ApartmentOutlined className={styles.brandIcon} />
         <b>本体工作台</b>
         <a href="/ontologies">我的本体</a>
         {match && <small>/　工作区 #{match[1]}</small>}
       </div>
-      <div className="page">
+      <div className={styles.page}>
         {match ? <Editor path={"/" + match[1]} /> : <Catalog />}
       </div>
     </div>

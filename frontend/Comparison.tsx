@@ -1,9 +1,10 @@
+import comparison from "./Comparison.module.css";
+import styles from "./Studio.module.css";
 import React, { useState } from "react";
 import { Spin, Tag } from "antd";
 import type { Model } from "./App";
 import { useRead } from "./api";
 import { Failure } from "./RequestState";
-import "./comparison.css";
 
 type Props = {
   path: string;
@@ -164,7 +165,7 @@ function Results({
       .map((fid) => submitted.get(fid))
       .filter((x): x is Note => !!x);
     return (
-      <div key={address} className="comparison-item">
+      <article key={address} className={comparison.comparisonItem}>
         <Tag color={color}>{text}</Tag>
         <strong>{name(entries, address)}</strong> <small>{address}</small>
         <Notes notes={notes} />
@@ -188,12 +189,12 @@ function Results({
             </tbody>
           </table>
         )}
-      </div>
+      </article>
     );
   }
 
   return (
-    <div className="comparison-results">
+    <div className={comparison.comparisonResults}>
       {!direct && <p>当前比较仅展示模型差异。不关联意见。</p>}
       {changes.every((c) => c.change === "UNCHANGED") && (
         <strong>模型未变化</strong>
@@ -231,8 +232,8 @@ export default function Comparison({ path, id, versions }: Props) {
   const target = path + "/" + id;
   const from = override?.target === target ? override.from : base || "";
   return (
-    <div className="comparison">
-      <div className="review-bar">
+    <div className={comparison.comparison}>
+      <div className={styles.reviewBar}>
         <b>版本比较</b>
         <select
           aria-label="比较起点"

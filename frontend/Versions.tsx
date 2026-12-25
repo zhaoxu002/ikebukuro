@@ -1,3 +1,5 @@
+import clsx from "clsx";
+import styles from "./Studio.module.css";
 import React, { useState, useMemo, useEffect } from "react";
 import { Alert, Button, Checkbox, Input, Radio, Spin, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,7 +9,6 @@ import { Failure } from "./RequestState";
 import Comparison from "./Comparison";
 import { FeedbackPanel, useFeedback } from "./Feedback";
 import { VersionMetrics, type Runner } from "./Runs";
-import "./versions.css";
 
 type Version = {
   baseVersionId?: string;
@@ -186,7 +187,7 @@ function Hierarchy({
     const expandable = !!next && !visited.has(key);
     const open = !collapsed.has(edge);
     result.push(
-      <div className="branch" key={edge} style={{ paddingLeft: depth * 20 }}>
+      <div key={edge} style={{ paddingLeft: depth * 20 }}>
         {expandable && (
           <button
             aria-label={"展开或收起 " + labels.get(key)}
@@ -217,7 +218,7 @@ function Hierarchy({
         stack.push({ key: child, parent: key, depth: depth + 1 });
     }
   }
-  return <div className="review-scroll">{result}</div>;
+  return <div className={styles.reviewScroll}>{result}</div>;
 }
 
 function Review({
@@ -324,7 +325,7 @@ function Review({
   };
   const visualization = (
     <>
-      <div className="review-bar">
+      <div className={styles.reviewBar}>
         {["全景图", "层级树", "元素表", "Turtle"].map((tab) => (
           <Button
             key={tab}
@@ -359,7 +360,7 @@ function Review({
         {copy && <small role="status">{copy}</small>}
       </div>
       {search.trim() && view !== "元素表" && (
-        <div className="review-results">
+        <div className={styles.reviewResults}>
           {matches.length
             ? matches.map((r) => (
                 <button key={r.key} onClick={() => locate(r.key)}>
@@ -373,18 +374,18 @@ function Review({
       {findings.length > 0 && (
         <Alert
           type="warning"
-          message={findings.map((f, i) => (
+          title={findings.map((f, i) => (
             <div key={i}>
               {f.path} {f.message}
             </div>
           ))}
         />
       )}
-      <div className="review-grid">
+      <div className={styles.reviewGrid}>
         <div>
           {panel === "model" && view === "全景图" && (
             <>
-              <div className="review-bar">
+              <div className={styles.reviewBar}>
                 <select
                   aria-label="节点布局"
                   value={layout}
@@ -427,7 +428,7 @@ function Review({
             <Hierarchy model={model} selected={key} select={select} />
           )}
           {view === "元素表" && (
-            <div className="review-scroll">
+            <div className={styles.reviewScroll}>
               <Checkbox
                 checked={onlyFeedback}
                 onChange={(e) => filter(e.target.checked)}
@@ -462,7 +463,7 @@ function Review({
           {view === "Turtle" && (
             <>
               <small>文件仅包含本体，不含证据或审阅状态。</small>
-              <pre className="review-scroll">{turtle}</pre>
+              <pre className={styles.reviewScroll}>{turtle}</pre>
             </>
           )}
         </div>
@@ -480,7 +481,7 @@ function Review({
           )}
           {linked.map((r) => (
             <button
-              className="review-link"
+              className={styles.reviewLink}
               key={r.key}
               onClick={() => {
                 select(r.key);
@@ -492,7 +493,7 @@ function Review({
           ))}
           <h4>原文依据</h4>
           {!item.evidenceIds.length && (
-            <Alert type="warning" message="缺少依据，请复核此推断" />
+            <Alert type="warning" title="缺少依据，请复核此推断" />
           )}
           {item.evidenceIds.map((id) => (
             <Citation key={id} base={base} id={id} />
@@ -504,7 +505,7 @@ function Review({
             提意见
           </Button>
           {related.map((f) => (
-            <p className="feedback-note" key={f.feedbackId}>
+            <p className={styles.feedbackNote} key={f.feedbackId}>
               {f.text}
             </p>
           ))}
@@ -515,7 +516,7 @@ function Review({
   return (
     <>
       <Radio.Group
-        className="review-switch"
+        data-review-switch="" className={styles.reviewSwitch}
         aria-label="审阅模块"
         value={panel}
         onChange={(e) => switchPanel(e.target.value)}
@@ -541,7 +542,7 @@ function Review({
             locate(target.slice(2));
             requestAnimationFrame(() =>
               document
-                .querySelector(".review-switch")
+                .querySelector("[data-review-switch]")
                 ?.scrollIntoView?.({ block: "nearest" }),
             );
           }}
@@ -581,9 +582,9 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
   const chosen = history.data?.find((x) => x.modelVersionId === id);
   const href = "/ontologies" + path + "/versions/";
   return (
-    <section className="sheet versions" id="model-review">
-      <div className="strip">
-        <div className="review-bar">
+    <section className={clsx(styles.sheet, styles.versions)} id="model-review">
+      <div className={styles.strip}>
+        <div className={styles.reviewBar}>
           <h2>模型版本 #{id}</h2>
           <Tag color={adoptedVersionId === id ? "green" : "blue"}>
             {adoptedVersionId === id
@@ -634,7 +635,7 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
         <VersionMetrics path={path} runId={preview.data.runId} />
       )}
       {chosen?.needsReview && (
-        <Alert type="warning" message="建模输入已变化，请复查此版本。" />
+        <Alert type="warning" title="建模输入已变化，请复查此版本。" />
       )}
       {preview.isLoading && <Spin />}
       {preview.data && (
@@ -683,7 +684,7 @@ function Sample({base,preview}:{base:string;preview:Preview}) {
     <Input.TextArea aria-label="样例数据" rows={6} value={text} disabled={request.isPending}
       onChange={e=>{setText(e.target.value);request.reset();}} />
     <Button loading={request.isPending} onClick={()=>request.mutate()}>校验样例</Button>
-    {request.error && <Alert type="error" message={request.error.message}/>}
+    {request.error && <Alert type="error" title={request.error.message}/>}
     {data && <>
       <Button onClick={()=>download({...preview,modelVersionId:preview.modelVersionId+"-shapes",turtle:data.shapes})}>下载 SHACL</Button>
       <p>导出仅包含无条件数据约束。未导出项 {data.omitted.join("、")||"无"}</p>

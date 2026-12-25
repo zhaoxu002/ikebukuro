@@ -2,12 +2,12 @@
   border-block: 1px solid #dce5e9;
   margin: 14px 0;
 }
-.comparison-results {
+.comparisonResults {
   max-height: 480px;
   overflow: auto;
   padding: 0 8px 12px 0;
 }
-.comparison-item {
+.comparisonItem {
   margin-block: 8px;
   padding: 12px;
   border: 1px solid #e2e8ee;

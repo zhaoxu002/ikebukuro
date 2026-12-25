@@ -1,3 +1,4 @@
+import styles from "./Demo.module.css";
 import React, { useEffect, useState, useRef } from "react";
 import { Button, Alert, Tag } from "antd";
 import cytoscape from "cytoscape";
@@ -104,7 +105,7 @@ export function Graph({
   select: (id: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const instance = useRef<cytoscape.Core>();
+  const instance = useRef<cytoscape.Core | null>(null);
   useEffect(() => {
     const cy = cytoscape({
       container: ref.current!,
@@ -184,7 +185,7 @@ export function Graph({
       }
     }
   }, [model, selected, layout]);
-  return <div className="graph" ref={ref} />;
+  return <div data-graph="" ref={ref} />;
 }
 
 export default function App() {
@@ -242,7 +243,7 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   return (
-    <main>
+    <main data-demo="" className={styles.demo}>
       <header>
         <b>IKEBUKURO　 /　 本体工作台</b>
         <Tag color="blue">演示数据</Tag>
@@ -259,13 +260,13 @@ export default function App() {
           下载 TTL
         </Button>
       </section>
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
       {preview && error && <p>上一次成功结果 · 仍可下载</p>}
       {preview?.findings.map((f) => (
-        <Alert key={f.path} type="warning" message={f.path + " " + f.message} />
+        <Alert key={f.path} type="warning" title={f.path + " " + f.message} />
       ))}
       <article>
-        <div className="workspace">
+        <div className={styles.workspace}>
           {m ? (
             <>
               <nav>
@@ -286,7 +287,7 @@ export default function App() {
               </footer>
             </>
           ) : (
-            <div className="empty">生成草稿后，在这里查看业务关系</div>
+            <div className={styles.empty}>生成草稿后，在这里查看业务关系</div>
           )}
         </div>
         <aside>
