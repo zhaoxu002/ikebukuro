@@ -3,6 +3,8 @@ package demo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
 import java.util.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import static demo.Store.*;
@@ -10,7 +12,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** One frozen generation request. All intermediate drafts stay private to the run. */
 final class Harness {
-    private static final int MAX_REPAIRS=5;
+    private static final Logger log=LoggerFactory.getLogger(Harness.class);
+    private static final int MAX_REPAIRS=5, MAX_CALLS=15, MAX_INSPECTIONS=6;
+    private final long runId;
     private static final JsonNodeFactory JSON=JsonNodeFactory.instance;
     private final JsonNode snapshot, refs;
     private final ObjectNode input, hints, context=JSON.objectNode(), usage;
@@ -23,7 +27,8 @@ final class Harness {
     JsonNode questions() { return questions; }
     JsonNode delta() { return delta; }
 
-    Harness(JsonNode snapshot,ObjectNode usage,Function<JsonNode,JsonNode> provider,Consumer<ObjectNode> record) {
+    Harness(long runId,JsonNode snapshot,ObjectNode usage,Function<JsonNode,JsonNode> provider,Consumer<ObjectNode> record) {
+        this.runId=runId;
         this.snapshot=snapshot;
         this.usage=usage;
         this.provider=provider;
@@ -42,6 +47,23 @@ final class Harness {
         record.accept(f);
     }
 
+    private static String safe(String id) {
+        return id.matches("[A-Za-z0-9_./#-]{1,128}") ? id : "[redacted]";
+    }
+
+    private void normalize(JsonNode result) {
+        var changes=EvidenceIds.normalize(result,hints,refs);
+        if (changes.isEmpty()) return;
+        event("自动校正或去重 "+changes.size()+" 个证据编号",changes);
+        log.info("LLM run={} call={} normalizedEvidence={}",runId,calls,changes.size());
+        for (int i=0;i<Math.min(20,changes.size());i++) {
+            var change=changes.get(i);
+            log.info("LLM run={} evidence path={} from={} to={} duplicate={}",runId,
+                safe(change.path("path").asText()),safe(change.path("from").asText().strip()),
+                safe(change.path("to").asText()),change.path("duplicate").asBoolean());
+        }
+    }
+
     private JsonNode call(String phase,String name,ObjectNode data) {
         var body=(ObjectNode)snapshot.required("payload").deepCopy();
         var system=switch(phase) {
@@ -51,42 +73,117 @@ final class Harness {
         };
         ((ObjectNode)body.at("/messages/0")).set("content",system);
         ((ObjectNode)body.at("/messages/1")).put("content",data.toString());
-        if (body.toString().getBytes(UTF_8).length+1024L+body.required("max_tokens").asInt()
-                >snapshot.at("/budget/contextLimit").asInt())
+        long bytes=body.toString().getBytes(UTF_8).length;
+        int reserved=body.required("max_tokens").asInt(), limit=snapshot.at("/budget/contextLimit").asInt();
+        if (bytes+1024L+reserved>limit) {
+            log.warn("LLM run={} phase={} contextExceeded bytes={} reserved={} limit={}",runId,phase,bytes,reserved,limit);
             throw fail(422,"CONTEXT_LIMIT","/harness",name+"超出上下文，未发出请求");
-        if (calls>=15) throw fail(422,"CALL_LIMIT","/harness","已达调用上限");
+        }
+        if (calls>=MAX_CALLS) throw fail(422,"CALL_LIMIT","/harness","已达调用上限");
         calls++;
-        event("第 "+calls+" 次调用 · "+name,null);
+        var info=JSON.objectNode().put("phase",phase).put("requestBytes",bytes).put("maxTokens",reserved)
+            .put("fragments",data.path("fragments").size()).put("repairs",repairs);
+        event("第 "+calls+" 次调用 · "+name,info);
+        log.info("LLM run={} call={} start={}",runId,calls,info);
         var request=JSON.objectNode();
         request.set("payload",body);
-        var response=provider.apply(request);
+        long start=System.nanoTime();
+        JsonNode response;
+        try {
+            response=provider.apply(request);
+        } catch (Problem error) {
+            log.warn("LLM run={} call={} phase={} failed={} elapsedMs={}",runId,calls,phase,
+                error.finding.code(),(System.nanoTime()-start)/1_000_000);
+            throw error;
+        }
         var counts=JSON.objectNode();
         RunWorker.addUsage(counts,response);
         RunWorker.addUsage(usage,response);
+        counts.put("phase",phase).put("elapsedMs",(System.nanoTime()-start)/1_000_000)
+            .put("finish",safe(response.at("/choices/0/finish_reason").asText()))
+            .put("responseChars",response.at("/choices/0/message/content").asText("").length());
+        log.info("LLM run={} call={} returned={} totalTokens={}",runId,calls,counts,usage.path("total_tokens"));
         event(name+"返回",counts);
-        var result=DeepSeek.content(response);
+        JsonNode result;
+        try {
+            result=DeepSeek.content(response);
+        } catch (Problem bad) {
+            log.warn("LLM run={} call={} phase={} parseFailed={}",runId,calls,phase,bad.finding.code());
+            throw bad;
+        }
         if (result.toString().contains("\\u0000") || !UTF_8.newEncoder().canEncode(result.toString()))
             throw invalid("/harness");
+        if (Set.of("CORE","RULES","INCREMENT","REPAIR").contains(phase)) normalize(result);
         return result;
     }
 
     private void inspect() {
-        var chapters=new HashMap<String,ObjectNode>();
-        for (var f:input.path("fragments"))
-            if (f.has("text") && f.has("id")) chapters.put(f.get("id").asText(),(ObjectNode)f);
+        var chapters=new LinkedHashMap<String,ObjectNode>();
+        int bytes=0;
+        for (var f:input.path("fragments")) {
+            if (!f.has("id") || f.path("text").asText().isBlank()) continue;
+            chapters.put(f.get("id").asText(),(ObjectNode)f);
+            bytes+=f.toString().getBytes(UTF_8).length;
+        }
         if (chapters.isEmpty()) return;
-        for (int pass=1;pass<=2;pass++) {
-            var reply=call("INSPECT","原文复核 "+pass,input);
-            fields(reply,"","changes");
+        // Balance contiguous sections by UTF-8 size. Never split a quote or renumber hints.
+        int count=Math.min(Math.min(chapters.size(),MAX_INSPECTIONS),Math.max(1,(bytes+23999)/24000));
+        var batches=new ArrayList<List<String>>();
+        var batch=new ArrayList<String>();
+        int remaining=chapters.size(), weight=0;
+        for (var entry:chapters.entrySet()) {
+            batch.add(entry.getKey());
+            weight+=entry.getValue().toString().getBytes(UTF_8).length;
+            int left=count-batches.size();
+            if (--remaining==0 || left>1 && (weight>=bytes/left || remaining==left-1)) {
+                batches.add(batch);
+                batch=new ArrayList<>();
+                bytes-=weight;
+                weight=0;
+            }
+        }
+        var unconfirmed=new LinkedHashSet<String>(chapters.keySet());
+        var retry=new ArrayList<List<String>>();
+        for (var ids:batches) {
+            var pending=inspectBatch(chapters,ids,1,unconfirmed);
+            if (!pending.isEmpty()) retry.add(pending);
+        }
+        for (var ids:retry) {
+            if (calls<MAX_INSPECTIONS) inspectBatch(chapters,ids,2,unconfirmed);
+        }
+        if (!unconfirmed.isEmpty())
+            notices.add(new Finding("WARNING","INSPECTION_INCOMPLETE","/fragments",
+                "缺少可核实的原文复核回执："+String.join("、",unconfirmed)));
+    }
+
+    private List<String> inspectBatch(Map<String,ObjectNode> chapters,List<String> ids,int pass,Set<String> unconfirmed) {
+        var data=JSON.objectNode();
+        data.set("goal",input.path("goal"));
+        data.set("answers",input.path("answers"));
+        var fragments=data.putArray("fragments");
+        ids.forEach(id->fragments.add(chapters.get(id)));
+        var checked=new LinkedHashSet<String>();
+        var applied=JSON.arrayNode();
+        var pending=new LinkedHashSet<String>(ids);
+        try {
+            var reply=call("INSPECT","原文复核 · 批次 "+(calls+1),data);
+            fields(reply,"","changes","checked");
             if (!reply.path("changes").isArray()) throw invalid("/changes");
-            var applied=JSON.arrayNode();
+            for (var id:ids) {
+                var quote=reply.path("checked").path(id);
+                if (quote.isTextual() && !quote.asText().isBlank() && quote.asText().length()<=240
+                        && chapters.get(id).get("text").asText().contains(quote.asText())) {
+                    checked.add(id);
+                    pending.remove(id);
+                }
+            }
             for (var change:reply.get("changes")) {
                 try {
                     fields(change,"","section","quote","statement","category","replace");
                     String section=required(change,"section",100), quote=required(change,"quote",1000);
                     String statement=required(change,"statement",1000), kind=required(change,"category",20);
                     var chapter=chapters.get(section);
-                    if (chapter==null || !chapter.get("text").asText().contains(quote)
+                    if (!checked.contains(section) || chapter==null || !chapter.get("text").asText().contains(quote)
                             || !Set.of("ENTITY","RELATION","RULE","CONDITION","EXCEPTION").contains(kind))
                         throw invalid("/changes");
                     var rows=chapter.withArray("knowledgeHints");
@@ -102,27 +199,85 @@ final class Harness {
                     var row=JSON.objectNode().put("hintId",id).put("statement",statement).put("category",kind);
                     if (index<0) rows.add(row); else rows.set(index,row);
                     hints.put(id,statement);
+                    pending.add(section);
                     applied.add(((ObjectNode)change).deepCopy().put("hintId",id));
                 } catch (Problem bad) {
                     notices.add(new Finding("WARNING","HINT_REJECTED","/changes","复核建议缺少有效原文或编号，未采纳"));
                 }
             }
-            event("核对原文后更新 "+applied.size()+" 条知识点",applied);
-            if (applied.isEmpty()) break;
+        } catch (Problem bad) {
+            if (!bad.finding.code().equals("INVALID_SHAPE")) throw bad;
+            log.warn("LLM run={} call={} invalidInspection path={}",runId,calls,safe(bad.finding.path()));
+        }
+        var missing=new ArrayList<>(ids);
+        missing.removeAll(checked);
+        var summary=JSON.objectNode().put("pass",pass).put("expected",ids.size()).put("verified",checked.size());
+        checked.forEach(summary.putArray("checked")::add);
+        missing.forEach(summary.putArray("missing")::add);
+        summary.set("changes",applied);
+        event("章节回执已核实 "+checked.size()+"/"+ids.size()+"，更新 "+applied.size()+" 条知识点",summary);
+        log.info("LLM run={} call={} inspect pass={} sections={} verified={} missing={} applied={}",
+            runId,calls,pass,ids.size(),checked.size(),missing,applied.size());
+        unconfirmed.removeAll(checked);
+        return List.copyOf(pending);
+    }
+
+    private ObjectNode skeleton() {
+        var response=call("CORE","生成骨架",input);
+        if (!(response instanceof ObjectNode core)) throw invalid("/skeleton");
+        int stalled=0;
+        while (true) {
+            var errors=Validation.coreErrors(core,refs);
+            log.info("LLM run={} call={} skeleton concepts={} properties={} relations={} inheritances={} errors={}",
+                runId,calls,core.path("concepts").size(),core.path("dataProperties").size(),
+                core.path("relations").size(),core.path("inheritances").size(),errors.size());
+            if (errors.isEmpty()) {
+                new Validation().check(core,context);
+                event("骨架校验通过，共 "+core.path("concepts").size()+" 个概念",null);
+                return core;
+            }
+            var issues=CoreRepair.describe(core,errors);
+            event("骨架校验发现 "+errors.size()+" 处错误",issues);
+            for (int i=0;i<Math.min(30,issues.size());i++) {
+                var issue=issues.get(i);
+                String path=issue.path("path").asText();
+                String value=path.contains("/evidenceIds/") ? safe(issue.path("value").asText()) : "[redacted]";
+                log.warn("LLM run={} call={} error={}/{} code={} path={} value={} allowedIds={}",
+                    runId,calls,i+1,issues.size(),issue.path("code").asText(),safe(path),value,refs.size());
+            }
+            if (repairs>=MAX_REPAIRS || stalled>=2 || calls+3>MAX_CALLS) {
+                var first=errors.getFirst();
+                throw new Validation.Invalid(first.code,first.path,"骨架仍有 "+errors.size()+" 处错误，"+first.getMessage());
+            }
+            repairs++;
+            var data=CoreRepair.request(input,core,issues,refs);
+            try {
+                var fix=call("CORE_FIX","局部修复骨架 "+repairs,data);
+                var trial=CoreRepair.apply(core,issues,fix);
+                normalize(trial);
+                var remaining=Validation.coreErrors(trial,refs);
+                var paths=new HashSet<String>();
+                errors.forEach(e->paths.add(e.path));
+                boolean accept=remaining.size()<errors.size() && remaining.stream().allMatch(e->paths.contains(e.path));
+                log.info("LLM run={} repair={} paths={} errorsBefore={} errorsAfter={} accepted={}",
+                    runId,repairs,fix.get("fixes").size(),errors.size(),remaining.size(),accept);
+                event((accept?"已采用":"未采用")+"局部修复，错误 "+errors.size()+" → "+remaining.size(),fix);
+                if (accept) { core=trial; stalled=0; }
+                else stalled++;
+            } catch (Problem bad) {
+                if (!bad.finding.code().equals("INVALID_SHAPE")) throw bad;
+                stalled++;
+                log.warn("LLM run={} repair={} rejected path={}",runId,repairs,safe(bad.finding.path()));
+                event("修复格式或路径无效，保留原骨架",null);
+            }
         }
     }
 
-    private ObjectNode initial(String phase,ObjectNode data,ObjectNode core) {
-        String name=core==null?"生成骨架":"生成规则";
+    private ObjectNode initialRules(ObjectNode data,ObjectNode core) {
         String prior="";
         while (true) {
-            var result=call(phase,name,data);
+            var result=call("RULES","生成规则",data);
             try {
-                if (core==null) {
-                    fields(result,"","concepts","relations","dataProperties","inheritances");
-                    new Validation().check(result,context);
-                    return (ObjectNode)result;
-                }
                 var draft=RunWorker.combine(core,result);
                 validate(draft);
                 return draft;
@@ -132,7 +287,7 @@ final class Harness {
                 if (repairs>=MAX_REPAIRS || issue.equals(prior)) throw bad;
                 prior=issue;
                 repairs++;
-                event(name+"校验未通过，重试 · "+issue,null);
+                event("规则校验未通过，重试 · "+issue,null);
                 data.set("previous",result);
                 data.put("correction","仅修正以下错误，返回本阶段完整结果："+issue);
             }
@@ -199,6 +354,8 @@ final class Harness {
             candidate.findings.add(new Finding("WARNING",human?"NEEDS_CLARIFICATION":"SEMANTIC_GAP",
                 "/audit/"+target,source+" · "+required(issue,"problem",1000)));
         }
+        log.info("LLM run={} call={} auditIssues={} unresolved={} human={}",runId,calls,
+            reply.get("issues").size(),problems(candidate).size(),candidate.findings.stream().filter(Harness::manual).count());
         event("语义复核发现 "+reply.get("issues").size()+" 项",reply.get("issues"));
     }
 
@@ -334,12 +491,7 @@ final class Harness {
     }
 
     Preview generate() {
-        try {
-            inspect();
-        } catch (Problem bad) {
-            if (!bad.finding.code().equals("INVALID_SHAPE")) throw bad;
-            notices.add(new Finding("WARNING","HINT_REJECTED","/changes","原文复核格式无效，仅使用已核实的提示"));
-        }
+        inspect();
         Candidate best;
         if (input.has("baseModel")) {
             var result=call("INCREMENT","合并新增资料",input);
@@ -352,14 +504,19 @@ final class Harness {
             if (!(result instanceof ObjectNode proposal)) throw invalid("/delta");
             best=merge(proposal);
         } else {
-            var core=initial("CORE",input.deepCopy(),null);
+            var core=skeleton();
             var data=input.deepCopy();
             data.set("skeleton",core);
-            best=validate(initial("RULES",data,core));
+            best=validate(initialRules(data,core));
         }
         var baseline=JSON.objectNode();
         baseline.set("model",best.delta==null?best.model:best.delta);
         baseline.set("coverage",best.coverage);
+        log.info("LLM run={} candidate hints={} coverage={} linked={} gaps={} rules={} pendingRules={}",
+            runId,hints.size(),best.coverage.size(),best.findings.stream().filter(f->f.code().equals("KNOWLEDGE_LINKED")).count(),
+            best.findings.stream().filter(f->f.code().equals("KNOWLEDGE_GAP")).count(),
+            best.model.path("policies").size()+best.model.path("constraints").size(),
+            best.findings.stream().filter(f->f.review()!=null).count());
         event("初稿校验完成，待核对 "+problems(best).size()+" 项",baseline);
         String reason;
         int stalled=0;
@@ -371,6 +528,7 @@ final class Harness {
                 if (issues.isEmpty()) { reason="校验通过，未发现待修复项"; break; }
                 if (issues.values().stream().allMatch(Harness::manual)) { reason="剩余问题需要人工澄清"; break; }
                 if (repairs>=MAX_REPAIRS) { reason="已达到五轮修复上限"; break; }
+                if (calls+2>MAX_CALLS) { reason="剩余调用额度不足以修复并复查"; break; }
                 if (stalled>=2) { reason="连续两轮无改善"; break; }
                 var repair=repairInput(best);
                 if (!feedback.isEmpty()) repair.put("lastRejection",feedback);
@@ -382,11 +540,16 @@ final class Harness {
                     trial=patch(best,changes);
                 } catch (Validation.Invalid | Problem bad) {
                     feedback="修复未通过校验 "+(bad instanceof Validation.Invalid v?v.path:((Problem)bad).finding.path());
+                    log.warn("LLM run={} repair={} rejected code={}",runId,repairs,
+                        bad instanceof Validation.Invalid v?v.code:((Problem)bad).finding.code());
                     event(feedback,changes);
                     continue;
                 }
                 audit(trial);
-                if (improved(best,trial)) {
+                boolean accepted=improved(best,trial);
+                log.info("LLM run={} repair={} issuesBefore={} issuesAfter={} accepted={}",
+                    runId,repairs,problems(best).size(),problems(trial).size(),accepted);
+                if (accepted) {
                     best=trial;
                     stalled=0;
                     feedback="";
@@ -402,6 +565,8 @@ final class Harness {
             notices.add(new Finding("WARNING","REVIEW_INCOMPLETE",bad.finding.path(),reason));
         }
         if (!notices.isEmpty() && reason.startsWith("校验通过")) reason="模型校验通过，仍有复核提示";
+        log.info("LLM run={} complete calls={} repairs={} open={} notices={} usage={} reason={}",
+            runId,calls,repairs,problems(best).size(),notices.size(),usage,reason);
         event("停止 · "+reason+"，共 "+calls+" 次调用，"+repairs+" 轮修复",null);
         delta=best.delta;
         best.findings.addAll(notices);

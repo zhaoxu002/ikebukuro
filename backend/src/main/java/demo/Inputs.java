@@ -134,8 +134,8 @@ class Inputs {
             }
             if (harness) {
                 var prompts=snap.putObject("harnessPrompts");
-                snap.put("promptVersion","v2.5");
-                for (var phase:List.of("INSPECT","AUDIT","REPAIR")) {
+                snap.put("promptVersion","v2.6");
+                for (var phase:List.of("INSPECT","AUDIT","REPAIR","CORE_FIX")) {
                     var payload=prompt.payload(model,phase,reserved,input);
                     prompts.set(phase,payload.at("/messages/0/content"));
                     peak=Math.max(peak,budget(payload).path("inputTokens").asInt());

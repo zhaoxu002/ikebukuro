@@ -20,7 +20,7 @@ class IncrementMock(Mock):
         elif self.mode == "increment_review" and "candidate" in data:
             result = {"issues":[]}
         elif self.mode == "increment_review" and "逐条检查业务条件" in request["messages"][0]["content"]:
-            result = {"changes":[]}
+            result = {"checked":{f["id"]:f["text"][:20] for f in data["fragments"] if "text" in f},"changes":[]}
         elif CLARIFY in request["messages"][0]["content"]:
             questions = [{"questionId": "Q"+str(i), "question": f"业务范围{i}适用吗？",
                           "reason": "影响边界", "options": [], "evidenceIds": [ref]} for i in range(6)]

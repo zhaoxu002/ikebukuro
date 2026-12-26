@@ -16,7 +16,7 @@ class HarnessTest {
         {"policies":[],"constraints":[],"coverage":{"S1#0":"?遗漏审批"}}
         """;
     static final String CLEAN="{\"issues\":[]}";
-    static final String INSPECT="{\"changes\":[]}";
+    static final String INSPECT="{\"checked\":{\"S1\":\"订单需审批\"},\"changes\":[]}";
     static final String FIX="""
         {"upsert":{"policies":[{"key":"Approve","scope":"Order","modality":"MUST","requirement":"审批",
           "when":[],"exceptions":[],"evidenceIds":["S1"]}]},"remove":[],
@@ -27,17 +27,25 @@ class HarnessTest {
     final ObjectNode usage=JsonNodeFactory.instance.objectNode();
 
     Preview run(String... replies) {
+        return runWithInput(input->{},replies);
+    }
+
+    Preview runWithInput(java.util.function.Consumer<ObjectNode> customize,String... replies) {
         var snapshot=(ObjectNode)parseJson("""
             {"namespace":"https://example.org/test#","refs":{"S1":{"kind":"FILE"}},
              "knowledge":{"S1#0":"订单需审批"},"knowledgeAliases":{},"budget":{"contextLimit":131072},
-             "rulePrompt":"RULES","harnessPrompts":{"INSPECT":"INSPECT","AUDIT":"AUDIT","REPAIR":"REPAIR"}}
+             "rulePrompt":"RULES","harnessPrompts":{"CORE_FIX":"CORE_FIX","INSPECT":"INSPECT","AUDIT":"AUDIT","REPAIR":"REPAIR"}}
             """);
         snapshot.set("payload",InputsPrompt.chat("test","CORE",4096,(ObjectNode)parseJson("""
             {"fragments":[{"id":"S1","text":"订单需审批，超过千元需复审。",
             "knowledgeHints":[{"hintId":"S1#0","statement":"订单需审批"}]}]}
             """)));
+        var message=(ObjectNode)snapshot.at("/payload/messages/1");
+        var input=(ObjectNode)parseJson(message.get("content").asText());
+        customize.accept(input);
+        message.put("content",input.toString());
         var fixture=new ArrayDeque<>(List.of(replies));
-        var result=new Harness(snapshot,usage,request->{
+        var result=new Harness(42L,snapshot,usage,request->{
             inputs.add(parseJson(request.at("/payload/messages/1/content").asText()));
             var response=JsonNodeFactory.instance.objectNode();
             response.putObject("usage").put("total_tokens",12);
@@ -71,7 +79,7 @@ class HarnessTest {
 
     @Test void validatesQuotesThenStopsForHuman() {
         var inspect="""
-            {"changes":[{"section":"S1","quote":"超过千元需复审","statement":"超过千元需复审","category":"RULE"},
+            {"checked":{"S1":"订单需审批"},"changes":[{"section":"S1","quote":"超过千元需复审","statement":"超过千元需复审","category":"RULE"},
             {"section":"S1","quote":"虚构","statement":"免审","category":"EXCEPTION"}]}
             """;
         var rules="""
@@ -112,9 +120,55 @@ class HarnessTest {
     }
 
     @Test void repairsInvalidSkeletonBeforeSendingItToRuleStage() {
-        var result=run(INSPECT,CORE.replace("S1","Unknown"),CORE,RULES,CLEAN,FIX,CLEAN);
-        assertTrue(inputs.get(2).path("correction").asText().contains("evidenceIds"));
+        var result=run(INSPECT,CORE.replace("S1","Unknown"),"""
+            {"fixes":[{"path":"/concepts/0/evidenceIds/0","value":"S1"}]}
+            """,RULES,CLEAN,FIX,CLEAN);
+        assertEquals("Unknown",inputs.get(2).at("/errors/0/value").asText());
+        assertFalse(inputs.get(2).has("previous"));
         assertEquals("S1",inputs.get(3).at("/skeleton/concepts/0/evidenceIds/0").asText());
         assertEquals(1,result.model().path("policies").size());
+    }
+    @Test void normalizesOnlyKnownHintsIncludingRuleEvidenceWithoutExtraCalls() {
+        var result=run(INSPECT,CORE.replace("[\"S1\"]","[\"S1#0\",\"S1\"]"),RULES,CLEAN,
+            FIX.replace("[\"S1\"]","[\"S1#0\"]"),CLEAN);
+        assertEquals(6,inputs.size());
+        assertEquals(parseJson("[\"S1\"]"),result.model().at("/policies/0/evidenceIds"));
+        assertEquals(parseJson("[\"S1\"]"),result.model().at("/concepts/0/evidenceIds"));
+        assertTrue(trace.stream().anyMatch(f->f.path("message").asText().startsWith("自动校正")));
+    }
+
+    @Test void reportsEveryFailureAndRejectsAnEditToAValidField() {
+        var core=(ObjectNode)parseJson("""
+            {"concepts":[{"key":"Order","label":"订单","evidenceIds":["S1#99","Missing"]}],
+            "relations":[{"key":"r","label":"关系","source":"X","target":"Y","evidenceIds":["S1"]}],
+            "dataProperties":[{"key":"Order","label":"重复","owner":"Order","dataType":"abc","evidenceIds":[]}],
+            "inheritances":[]}
+            """);
+        var refs=parseJson("{\"S1\":{}}");
+        EvidenceIds.normalize(core,parseJson("{\"S1#0\":\"订单\"}"),refs);
+        var errors=Validation.coreErrors(core,refs);
+        assertEquals(6,errors.size());
+        var issues=CoreRepair.describe(core,errors);
+        assertEquals("S1#99",issues.at("/0/value").asText());
+        assertThrows(Store.Problem.class,()->CoreRepair.apply(core,issues,parseJson("""
+            {"fixes":[{"path":"/concepts/0/evidenceIds/0","value":"S1"},{"path":"/concepts/0/label","value":"篡改"}]}
+            """)));
+        assertEquals("S1#99",core.at("/concepts/0/evidenceIds/0").asText());
+    }
+
+    @Test void missingReceiptsAreRetriedAndFlagged() {
+        String empty="{\"changes\":[]}";
+        var result=run(empty,empty,CORE,RULES,CLEAN,FIX,CLEAN);
+        assertTrue(result.findings().stream().anyMatch(f->f.code().equals("INSPECTION_INCOMPLETE")));
+    }
+
+    @Test void largeInputsSplitAndOnlyMissingSectionsAreRepeated() {
+        runWithInput(input->{
+            ((ObjectNode)input.at("/fragments/0")).put("text","订单需审批"+"字".repeat(8500));
+            input.withArray("fragments").addObject().put("id","S2").put("text","第二章");
+        },INSPECT,"{\"changes\":[]}","{\"checked\":{\"S2\":\"第二章\"},\"changes\":[]}",CORE,RULES,CLEAN,FIX,CLEAN);
+        assertEquals(1,inputs.get(0).get("fragments").size());
+        assertEquals("S2",inputs.get(2).at("/fragments/0/id").asText());
+        assertEquals(2,inputs.get(3).get("fragments").size());
     }
 }

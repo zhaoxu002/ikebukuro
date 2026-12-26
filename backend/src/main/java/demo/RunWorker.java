@@ -83,7 +83,7 @@ class RunWorker {
         try {
             if (job.snapshot().has("harnessPrompts")) {
                 stage="harness";
-                var harness=new Harness(job.snapshot(),usage,client::call,step->{
+                var harness=new Harness(job.rid(),job.snapshot(),usage,client::call,step->{
                     int changed=db.update("""
                         update generation_run set findings=findings || jsonb_build_array(?::jsonb),
                           usage_json=?::jsonb,updated_at=clock_timestamp()

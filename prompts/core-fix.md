@@ -1,0 +1,1 @@
+只修复 errors 列出的路径。rows 是受影响行，conceptKeys 是可用概念，allowedEvidenceIds 是本轮唯一可用的证据编号。核对原文后再引用章节或答案 id，绝不能用 hintId、字段名、标题、序号或不存在的编号。只能在有明确依据时修复证据，不猜测。字符串字段直接给字符串。修复 evidenceIds 的单项时仅返回该下标的字符串，缺失整个数组时才给数组。额外非法字段可用 null 删除。无法确定的路径不要提交。返回 {"fixes":[{"path":"/concepts/0/evidenceIds/0","value":"S1.M1"}]}。不返回整份骨架，不改其他路径。

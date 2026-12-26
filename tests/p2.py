@@ -79,8 +79,12 @@ class Mock(ThreadingHTTPServer):
             if mode == "harness":
                 data = json.loads(user["content"])
                 section = data["fragments"][0]["id"]
-                key = data["fragments"][0]["knowledgeHints"][0]["hintId"]
-                if "problems" in data:
+                key = section + "#0"
+                if "errors" in data:
+                    assert "previous" not in data and "skeleton" not in data and len(data["rows"]) == 2
+                    assert {e["value"] for e in data["errors"]} == {"S99.M1", section+"#999"}
+                    payload = {"fixes":[{"path":e["path"],"value":section} for e in data["errors"]]}
+                elif "problems" in data:
                     payload = {"upsert":{"policies":[dict(key="Approval", scope="PurchaseOrder",
                         when=[], modality="MUST", requirement="审批", exceptions=[], evidenceIds=[section])]},
                         "remove":[], "coverage":{key:{"status":"LINKED","targets":["K/Approval"]}}}
@@ -91,8 +95,11 @@ class Mock(ThreadingHTTPServer):
                     payload = {"constraints":[], "policies":[], "coverage":{key:"K/PurchaseOrder"}}
                 elif "只生成本体骨架" in system["content"]:
                     payload = {k:v for k,v in draft([section]).items() if k not in ("schemaVersion","constraints","policies")}
+                    payload["concepts"][0]["evidenceIds"] = [key]
+                    payload["concepts"][1]["evidenceIds"] = ["S99.M1"]
+                    payload["relations"][0]["evidenceIds"] = [section+"#999"]
                 else:
-                    payload = {"changes":[]}
+                    payload = {"checked":{f["id"]:f["text"][:20] for f in data["fragments"] if "text" in f},"changes":[]}
             if mode == "staged":
                 data = json.loads(user["content"])
                 section = data["fragments"][0]["id"]
@@ -446,10 +453,12 @@ def markdown(server):
     req = {"task":"GENERATE","revision":saved["revision"],"harness":True}
     assert any(f["code"]=="HARNESS" for f in api(a+"/context-estimates",req)["findings"])
     done = wait(a,api(a + "/runs",req,202,uuid4().hex))
-    assert len(server.requests)==before+6 and done["usage"]["totalTokens"]==744
+    assert len(server.requests)==before+7 and done["usage"]["totalTokens"]==868
     preview = api(a + "/model-versions/" + done["modelVersionId"])
     assert preview["model"]["policies"][0]["key"]=="Approval"
     assert any("已采用修复" in f["message"] for f in preview["findings"])
+    assert any("已采用局部修复" in f["message"] for f in preview["findings"])
+    assert any("自动校正" in f["message"] for f in preview["findings"])
     assert any(f.get("step",{}).get("total_tokens")==124 for f in preview["findings"] if isinstance(f.get("step"),dict))
     server.mode = "block"
     server.entered.clear()

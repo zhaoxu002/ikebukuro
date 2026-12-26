@@ -40,11 +40,12 @@ final class InputsPrompt {
         ((ObjectNode)models).set("Core",core);
         ((ObjectNode)models).set("RuleStage",rules);
         messages=Map.of(
+            "CORE_FIX",common+"\n"+read("prompts/core-fix.md"),
             "INSPECT",common+"\n"+read("prompts/inspect.md"),
             "AUDIT",common+"\n"+read("prompts/audit.md"),
             "REPAIR",String.join("\n",modeling,read("prompts/repair.md"),schema(models,"ModelDraft").toString()),
             "CORE",String.join("\n",common,
-                "只生成本体骨架。围绕 goal 合并同义对象，结合 answers 和原文为业务规则准备概念、属性、关系和继承。key 跨类型唯一，关系端点及 owner 必须已声明。knowledgeHints 仅供核实，只引用原文章节 id。严格按 Schema 输出。",
+                "只生成本体骨架。围绕 goal 合并同义对象，结合 answers 和原文为业务规则准备概念、属性、关系和继承。key 跨类型唯一，关系端点及 owner 必须已声明。knowledgeHints 仅供核实，evidenceIds 只填 fragments 或 items 的 id、明确回答的 id。严禁用 hintId、带 # 的编号、标题或原文。严格按 Schema 输出。",
                 schema(models,"Core").toString()),
             "RULES",String.join("\n",modeling,
                 "基于固定 skeleton 和原文生成 constraints、policies 和 coverage。不得修改骨架或复用已占用的 key。逐条核对规则、条件、例外，复杂计算和跨对象要求用有依据的文字政策保留。只返回这三个字段。",
