@@ -52,7 +52,7 @@ class Inputs {
         String goal=(String)row.get("goal");
         JsonNode ws=parseJson(row.get("workspace").toString());
         var snap=JsonNodeFactory.instance.objectNode().put("namespace",(String)row.get("namespace"))
-            .put("goal",goal).put("modelName",model).put("promptVersion","v2.3").put("formatterVersion","compact-1");
+            .put("goal",goal).put("modelName",model).put("promptVersion","v2.4").put("formatterVersion","compact-1");
         snap.set("workspace",ws);
         snap.set("request",request.deepCopy());
         snap.putArray("feedback");
@@ -64,12 +64,7 @@ class Inputs {
         var base=request.has("baseVersionId") ? diffs.load(oid,id(request.required("baseVersionId").asText())) : null;
         var selection=task.equals("INCREMENT") ? incrementalSelection(oid,ws,base.snapshot(),snap,warnings) : ws;
         files(oid,selection,refs,input.putArray("fragments"));
-        var hints=snap.putObject("knowledge");
-        for(var fragment:input.get("fragments")) {
-            int n=0;
-            for(var hint:fragment.path("knowledgeHints"))
-                hints.set(fragment.get("id").asText()+"#"+n++,hint.isObject() ? hint.required("statement") : hint);
-        }
+        Knowledge.prepare(input.get("fragments"),snap);
         var answers=snap.putArray("answers");
         var sent=input.putArray("answers");
         if (!task.equals("CLARIFY")) {
@@ -104,7 +99,9 @@ class Inputs {
             for (var note:selected)
                 notes.addObject().put("target",note.required("target").asText()).put("text",note.required("text").asText());
         }
-        var body=prompt.payload(model,task,reserved,input);
+        boolean harness=request.path("harness").asBoolean();
+        boolean staged=task.equals("GENERATE") && (harness || request.path("staged").asBoolean());
+        var body=prompt.payload(model,staged?"CORE":task,reserved,input);
         if (task.equals("INCREMENT")) {
             String mode=request.path("contextMode").asText("AUTO");
             int full=budget(body).path("inputTokens").asInt();
@@ -116,6 +113,7 @@ class Inputs {
                 if (mode.equals("LOCAL") || (reduced<full && (matched || full+reserved>contextLimit))) {
                     snap.set("mergeBase",input.get("baseModel"));
                     body=compact;
+                    input=local;
                     warnings.addObject().put("severity","INFO").put("code","LOCAL_CONTEXT").put("path","")
                         .put("message","局部上下文包含 "+local.at("/baseModel/concepts").size()+" / "+
                             input.at("/baseModel/concepts").size()+" 个概念详情，完整输入估算 "+full+
@@ -127,6 +125,26 @@ class Inputs {
         }
         snap.set("payload",body);
         var estimate=budget(body);
+        if (staged || harness) {
+            int peak=estimate.path("inputTokens").asInt();
+            if (staged) {
+                var rules=prompt.payload(model,"RULES",reserved,input);
+                snap.set("rulePrompt",rules.at("/messages/0/content"));
+                peak=Math.max(peak,budget(rules).path("inputTokens").asInt());
+            }
+            if (harness) {
+                var prompts=snap.putObject("harnessPrompts");
+                snap.put("promptVersion","v2.5");
+                for (var phase:List.of("INSPECT","AUDIT","REPAIR")) {
+                    var payload=prompt.payload(model,phase,reserved,input);
+                    prompts.set(phase,payload.at("/messages/0/content"));
+                    peak=Math.max(peak,budget(payload).path("inputTokens").asInt());
+                }
+            }
+            estimate.put("inputTokens",peak).put("fits",peak+reserved<=contextLimit);
+            warnings.addObject().put("severity","INFO").put("code",harness?"HARNESS":"STAGED").put("path","")
+                .put("message",harness?"自动复核会重复发送资料、回答、候选及问题，最多 15 次调用。显示单次基础预算，动态内容逐次检查，按实际调用计费，可停止后续调用。":"两次调用，显示较大一次的估算，尚未含骨架。第二次会再次发送资料和骨架，超限时停止，已调用部分可能计费。");
+        }
         ((ArrayNode)estimate.get("findings")).addAll(warnings);
         snap.set("budget",estimate);
         return snap;

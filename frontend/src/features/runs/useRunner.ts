@@ -3,9 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../shared/api/client";
 import type { Ontology } from "../../domain/contracts";
 
-export type ContextMode = "AUTO" | "FULL" | "LOCAL";
 type Task = "CLARIFY" | "GENERATE" | "INCREMENT";
 export type Finding = {
+  step?: unknown;
+  severity?: "INFO" | "WARNING" | "ERROR";
+  mapping?: { status: string; raw?: unknown; verified: string[]; canonicalId: string };
   code: string;
   path: string;
   message: string;
@@ -48,8 +50,8 @@ export type RevisionRequest = {
   feedback: { feedbackId: string; revision: number }[];
 };
 type Request =
-  | { task: "CLARIFY" | "GENERATE"; revision: number }
-  | { task: "INCREMENT"; revision: number; baseVersionId: string; contextMode?: ContextMode }
+  | { task: "CLARIFY" | "GENERATE"; revision: number; harness?: boolean }
+  | { task: "INCREMENT"; revision: number; baseVersionId: string; harness: true }
   | RevisionRequest;
 export type Runner = ReturnType<typeof useRunner>;
 
@@ -68,7 +70,7 @@ function pendingKey(path: string, request: Request) {
           request.baseVersionId,
           ...request.feedback.map((f) => f.feedbackId + "." + f.revision),
         ]
-      : request.task === "INCREMENT" ? [request.baseVersionId, request.contextMode ?? "AUTO"] : []),
+      : request.task === "INCREMENT" ? [request.baseVersionId, "harness"] : request.harness ? ["harness"] : []),
   ].join(":");
 }
 
@@ -126,6 +128,10 @@ export function useRunner(path: string, o?: Ontology) {
     refetchInterval: (q) =>
       q.state.data && !active(q.state.data) ? false : 2000,
   });
+  const stop = useMutation({
+    mutationFn: (runId: string) => api<Run>(path + "/runs/" + runId + "/stop", "POST"),
+    onSuccess: () => { void current.refetch(); },
+  });
   const run = current.data;
   const terminal = !!run && !active(run) && run.runId === o?.activeRunId;
   useEffect(() => {
@@ -154,14 +160,12 @@ export function useRunner(path: string, o?: Ontology) {
     estimate.reset();
     submit.reset();
   };
-  function prepare(task: Task, retryFailed = false, baseVersionId?: string, mode: ContextMode = "AUTO") {
+  function prepare(baseVersionId?: string, retryFailed = false) {
     if (!o) return;
     reset();
-    let request: Request;
-    if (task === "INCREMENT") {
-      if (!baseVersionId) return;
-      request = { task, revision: o.revision, baseVersionId, ...(mode === "AUTO" ? {} : { contextMode: mode }) };
-    } else request = { task, revision: o.revision };
+    const request: Request = baseVersionId
+      ? { task: "INCREMENT", revision: o.revision, baseVersionId, harness: true }
+      : { task: "GENERATE", revision: o.revision, harness: true };
     if (retryFailed) sessionStorage.removeItem(pendingKey(path, request));
     estimate.mutate(request);
   }
@@ -176,6 +180,7 @@ export function useRunner(path: string, o?: Ontology) {
     plan: plan?.request.revision === o?.revision ? plan : undefined,
     estimate,
     submit,
+    stop,
     run,
     error: current.error || estimate.error || submit.error,
     busy: estimate.isPending || submit.isPending,

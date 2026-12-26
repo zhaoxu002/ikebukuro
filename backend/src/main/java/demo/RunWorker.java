@@ -81,14 +81,28 @@ class RunWorker {
         Finding error;
         String stage="provider";
         try {
-            JsonNode response=client.call(job.snapshot());
-            // Keep counts only. Never persist upstream messages, reasoning or error bodies.
-            for (String field:List.of("prompt_tokens","completion_tokens","total_tokens",
-                    "prompt_cache_hit_tokens","prompt_cache_miss_tokens")) {
-                var count=response.path("usage").path(field);
-                if (count.isIntegralNumber() && count.canConvertToLong() && count.longValue()>=0)
-                    usage.set(field,count);
+            if (job.snapshot().has("harnessPrompts")) {
+                stage="harness";
+                var harness=new Harness(job.snapshot(),usage,client::call,step->{
+                    int changed=db.update("""
+                        update generation_run set findings=findings || jsonb_build_array(?::jsonb),
+                          usage_json=?::jsonb,updated_at=clock_timestamp()
+                        where id=? and status='RUNNING' and not findings @> '[{"code":"STOP_REQUESTED"}]'::jsonb
+                        """,step.toString(),usage.toString(),job.rid());
+                    if (changed==0) throw fail(409,"HARNESS_STOPPED","","已停止自动复核");
+                });
+                var preview=harness.generate();
+                if (preview!=null && harness.delta()!=null && diffs.unchanged(job.oid(),
+                        id(job.snapshot().at("/request/baseVersionId").asText()),job.snapshot(),preview.model())) {
+                    var notes=new ArrayList<>(preview.findings());
+                    notes.add(new Finding("WARNING","NO_CHANGE","","本轮模型和依据均未变化，请复核"));
+                    preview=new Preview(preview.model(),preview.turtle(),notes);
+                }
+                finish(job,harness.questions(),preview,usage,harness.delta(),null);
+                return;
             }
+            JsonNode response=client.call(job.snapshot());
+            addUsage(usage,response);
             stage="parse";
             if (debugOutput) {
                 var reply=response.at("/choices/0/message/content");
@@ -106,15 +120,23 @@ class RunWorker {
                 var context=json.createObjectNode();
                 var fragments=context.putArray("fragments");
                 refs.fieldNames().forEachRemaining(id->fragments.addObject().put("id",id));
+                if (job.snapshot().has("rulePrompt")) {
+                    stage="skeleton";
+                    var next=ruleRequest(job.snapshot(),content,context);
+                    stage="rules";
+                    var reply=client.call(next);
+                    addUsage(usage,reply);
+                    content=combine((ObjectNode)content,DeepSeek.content(reply));
+                }
                 var notes=new ArrayList<Finding>();
                 JsonNode delta=null;
                 stage="coverage";
                 var hints=job.snapshot().path("knowledge");
                 var raw=content.path("coverage");
-                var coverage=normalizeCoverage(hints,raw,notes);
+                var coverage=Coverage.normalize(hints,raw,notes);
                 if (!notes.isEmpty())
                     log.warn("LLM run={} task={} coverageType={} expected={} received={} accepted={} reason={}",
-                        job.rid(),job.task(),raw.getNodeType(),hints.size(),raw.size(),coverage.size(),notes.getFirst().message());
+                        job.rid(),job.task(),raw.getNodeType(),hints.size(),raw.size(),coverage.size(),notes.getFirst().code());
                 if (debugOutput) {
                     var ids=json.createArrayNode();
                     hints.fieldNames().forEachRemaining(ids::add);
@@ -136,12 +158,12 @@ class RunWorker {
                     if (content.has("schemaVersion")) RuleIntake.prepare(content,content,base,refs,false,notes);
                     if (content instanceof ObjectNode obj) obj.remove("coverage");
                 }
-                if (Set.of("v2.1","v2.2","v2.3").contains(job.snapshot().path("promptVersion").asText())
+                if (Set.of("v2.1","v2.2","v2.3","v2.4").contains(job.snapshot().path("promptVersion").asText())
                     && !content.has("schemaVersion")) throw invalid("/schemaVersion");
                 stage="validation";
                 var warnings=new Validation().check(content,context);
                 warnings.addAll(notes);
-                reviewCoverage(hints,coverage,content,warnings);
+                Coverage.review(hints,job.snapshot().path("knowledgeAliases"),coverage,content,warnings);
                 stage="projection";
                 var model=Codec.roundTrip(content,warnings,job.snapshot().required("namespace").asText());
                 if ((increment || job.task().equals("REVISE")) && diffs.unchanged(job.oid(),
@@ -180,44 +202,33 @@ class RunWorker {
         return text.length()<=limit ? text : text.substring(0,limit)+"…";
     }
 
-    // Coverage is advisory. Only canonical entries may enter the persisted change set.
-    static ObjectNode normalizeCoverage(JsonNode hints,JsonNode raw,List<Finding> notes) {
-        var result=JsonNodeFactory.instance.objectNode();
-        if (!raw.isObject()) {
-            if (!raw.isMissingNode() || !hints.isEmpty())
-                notes.add(new Finding("WARNING","COVERAGE_IGNORED","/coverage",
-                    "知识覆盖应为对象，实际为 "+raw.getNodeType()+"，已按未提供处理"));
-            return result;
+    static void addUsage(ObjectNode usage,JsonNode response) {
+        for (String field:List.of("prompt_tokens","completion_tokens","total_tokens",
+                "prompt_cache_hit_tokens","prompt_cache_miss_tokens")) {
+            var count=response.path("usage").path(field);
+            if (count.isIntegralNumber() && count.canConvertToLong() && count.longValue()>=0)
+                usage.put(field,Math.addExact(usage.path(field).asLong(),count.longValue()));
         }
-        int unknown=0,invalid=0;
-        var entries=raw.fields();
-        while (entries.hasNext()) {
-            var entry=entries.next();
-            var value=entry.getValue();
-            if (!hints.has(entry.getKey())) unknown++;
-            else if (!value.isTextual() || value.asText().isBlank() || value.asText().indexOf(0)>=0) invalid++;
-            else result.put(entry.getKey(),value.asText().strip());
-        }
-        if (unknown+invalid>0)
-            notes.add(new Finding("WARNING","COVERAGE_IGNORED","/coverage",
-                "已忽略 "+unknown+" 个未知知识点编号、"+invalid+" 个无效值，保留 "+result.size()+" 条待核对记录"));
-        return result;
     }
 
-    static void reviewCoverage(JsonNode hints,JsonNode coverage,JsonNode model,List<Finding> findings) {
-        var addresses=Rules.entries(model);
-        hints.fields().forEachRemaining(e->{
-            var id=e.getKey();
-            String target=coverage.path(id).asText("");
-            var row=addresses.get(target);
-            var source=id.substring(0,id.lastIndexOf('#'));
-            boolean linked=row!=null && java.util.stream.StreamSupport.stream(row.path("evidenceIds").spliterator(),false).anyMatch(v->source.equals(v.asText()));
-            String reason=target.isEmpty()?"无有效覆盖记录":target.startsWith("?")?target.substring(1):
-                row==null?"找不到目标元素":"目标元素未引用该章节";
-            findings.add(new Finding(linked?"INFO":"WARNING",linked?"KNOWLEDGE_LINKED":"KNOWLEDGE_GAP",
-                "/coverage/"+id,e.getValue().asText()+" · "+(linked?"已关联 "+target+"，请核对语义":
-                    "未覆盖 · "+reason)));
-        });
+    static ObjectNode ruleRequest(JsonNode snapshot,JsonNode core,JsonNode context) {
+        fields(core,"","concepts","dataProperties","relations","inheritances");
+        new Validation().check(core,context);
+        var body=(ObjectNode)snapshot.required("payload").deepCopy();
+        var input=(ObjectNode)parseJson(body.at("/messages/1/content").asText());
+        input.set("skeleton",core);
+        ((ObjectNode)body.at("/messages/0")).set("content",snapshot.required("rulePrompt"));
+        ((ObjectNode)body.at("/messages/1")).put("content",input.toString());
+        long bytes=body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        if (bytes+1024+body.required("max_tokens").asInt()>snapshot.at("/budget/contextLimit").asInt())
+            throw fail(422,"CONTEXT_LIMIT","/skeleton","加入骨架后超出上下文，未发送第二次请求。请缩小资料范围。");
+        return JsonNodeFactory.instance.objectNode().set("payload",body);
+    }
+
+    static ObjectNode combine(ObjectNode core,JsonNode rules) {
+        fields(rules,"","constraints","policies","coverage");
+        for (String group:Rules.GROUPS) if (!rules.path(group).isArray()) throw invalid("/"+group);
+        return core.deepCopy().put("schemaVersion",2).setAll((ObjectNode)rules);
     }
 
     static void checkQuestions(JsonNode root,JsonNode refs) {
@@ -264,6 +275,15 @@ class RunWorker {
                 """,job.rid(),job.oid(),job.snapshot()!=null);
             if (locked.isEmpty()) return;
             var findings=(ArrayNode)parseJson(locked.getFirst().get("findings").toString());
+            if (java.util.stream.StreamSupport.stream(findings.spliterator(),false).anyMatch(f->"STOP_REQUESTED".equals(f.path("code").asText()))) {
+                findings.addObject().put("severity","INFO").put("code","HARNESS_STOPPED").put("path","")
+                    .put("message","已停止自动复核，未保存候选版本");
+                db.update("""
+                    update generation_run set status='FAILED',findings=?::jsonb,
+                    usage_json=coalesce(?::jsonb,usage_json),updated_at=clock_timestamp() where id=?
+                    """,findings.toString(),usage==null?null:usage.toString(),job.rid());
+                return;
+            }
             if (model!=null) {
                 versions.save(job.oid(),job.rid(),model);
                 findings.addAll((ArrayNode)json.valueToTree(model.findings()));
@@ -272,7 +292,7 @@ class RunWorker {
             if (error!=null) findings.add((JsonNode)json.valueToTree(error));
             db.update("""
                 update generation_run set status=?,questions=?::jsonb,findings=?::jsonb,
-                  usage_json=?::jsonb,delta=?::jsonb,updated_at=clock_timestamp() where id=?
+                  usage_json=coalesce(?::jsonb,usage_json),delta=?::jsonb,updated_at=clock_timestamp() where id=?
                 """,error==null?"SUCCEEDED":"FAILED",questions==null?null:questions.toString(),
                 findings.toString(),usage==null || usage.isEmpty()?null:usage.toString(),delta==null?null:delta.toString(),job.rid());
             db.update("update ontology set updated_at=clock_timestamp() where id=?",job.oid());

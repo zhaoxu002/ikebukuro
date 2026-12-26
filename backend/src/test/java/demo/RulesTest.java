@@ -129,7 +129,7 @@ class RulesTest {
         assertFalse(p.turtle().contains("S2"));
         assertEquals(draft,Codec.restore(p.turtle(),Codec.evidenceMap(draft)));
         var notes=new ArrayList<Finding>();
-        RunWorker.reviewCoverage(Store.parseJson("{\"S1#0\":\"审批\",\"S2#0\":\"例外\"}"),
+        Coverage.review(Store.parseJson("{\"S1#0\":\"审批\",\"S2#0\":\"例外\"}"),
             Store.parseJson("{\"S1#0\":\"K/Pay\"}"),draft,notes);
         assertEquals(List.of("KNOWLEDGE_LINKED","KNOWLEDGE_GAP"),notes.stream().map(Finding::code).toList());
     }

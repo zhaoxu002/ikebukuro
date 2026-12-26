@@ -76,6 +76,33 @@ class Mock(ThreadingHTTPServer):
             if mode == "unknown":
                 refs = ["S999.Z1"]
             payload = draft(refs)
+            if mode == "harness":
+                data = json.loads(user["content"])
+                section = data["fragments"][0]["id"]
+                key = data["fragments"][0]["knowledgeHints"][0]["hintId"]
+                if "problems" in data:
+                    payload = {"upsert":{"policies":[dict(key="Approval", scope="PurchaseOrder",
+                        when=[], modality="MUST", requirement="审批", exceptions=[], evidenceIds=[section])]},
+                        "remove":[], "coverage":{key:{"status":"LINKED","targets":["K/Approval"]}}}
+                elif "candidate" in data:
+                    payload = {"issues":[] if data["candidate"]["policies"] else [
+                        {"target":key,"problem":"缺少审批要求","source":section,"human":False}]}
+                elif "skeleton" in data:
+                    payload = {"constraints":[], "policies":[], "coverage":{key:"K/PurchaseOrder"}}
+                elif "只生成本体骨架" in system["content"]:
+                    payload = {k:v for k,v in draft([section]).items() if k not in ("schemaVersion","constraints","policies")}
+                else:
+                    payload = {"changes":[]}
+            if mode == "staged":
+                data = json.loads(user["content"])
+                section = data["fragments"][0]["id"]
+                if "skeleton" in data:
+                    key = data["fragments"][0]["knowledgeHints"][0]["hintId"]
+                    payload = {"constraints": [], "policies": [dict(key="Approval", scope="PurchaseOrder",
+                        when=[], modality="MUST", requirement="审批", exceptions=[], evidenceIds=[section])],
+                        "coverage": {key: {"status": "LINKED", "targets": ["K/PurchaseOrder", "K/Approval"]}}}
+                else:
+                    payload = {k:v for k,v in draft([section]).items() if k not in ("schemaVersion","constraints","policies")}
             if mode == "mixed_coverage":
                 section = json.loads(user["content"])["fragments"][0]["id"]
                 payload = draft([section])
@@ -404,7 +431,40 @@ def markdown(server):
     assert "coverage" not in preview["model"] and "PurchaseOrder" in preview["turtle"]
     server.mode = "normal"
     section = json.loads(server.requests[-1]["messages"][1]["content"])["fragments"][0]
-    assert section["text"] == quotes[0] and section["knowledgeHints"] == [hint]
+    assert section["text"] == quotes[0] and section["knowledgeHints"] == [dict(hint, hintId=section["id"] + "#0", category="RULE")]
+    server.mode = "staged"
+    before = len(server.requests)
+    req = {"task":"GENERATE","revision":saved["revision"],"staged":True}
+    staged = wait(a, api(a + "/runs", req, 202, uuid4().hex))
+    assert len(server.requests) == before + 2 and staged["usage"]["totalTokens"] == 248
+    preview = api(a + "/model-versions/" + staged["modelVersionId"])
+    linked, = [f["mapping"] for f in preview["findings"] if f["code"] == "KNOWLEDGE_LINKED"]
+    assert linked["verified"] == ["K/PurchaseOrder", "K/Approval"]
+    assert preview["model"]["policies"][0]["key"] == "Approval"
+    server.mode = "harness"
+    before = len(server.requests)
+    req = {"task":"GENERATE","revision":saved["revision"],"harness":True}
+    assert any(f["code"]=="HARNESS" for f in api(a+"/context-estimates",req)["findings"])
+    done = wait(a,api(a + "/runs",req,202,uuid4().hex))
+    assert len(server.requests)==before+6 and done["usage"]["totalTokens"]==744
+    preview = api(a + "/model-versions/" + done["modelVersionId"])
+    assert preview["model"]["policies"][0]["key"]=="Approval"
+    assert any("已采用修复" in f["message"] for f in preview["findings"])
+    assert any(f.get("step",{}).get("total_tokens")==124 for f in preview["findings"] if isinstance(f.get("step"),dict))
+    server.mode = "block"
+    server.entered.clear()
+    server.release.clear()
+    before = len(server.requests)
+    queued = api(a + "/runs",req,202,uuid4().hex)
+    try:
+        assert server.entered.wait(10)
+        api(a+"/runs/"+queued["runId"]+"/stop",{},200,code="STOP_REQUESTED")
+    finally:
+        server.release.set()
+    cancelled = wait(a,queued,"HARNESS_STOPPED")
+    assert len(server.requests)==before+1 and cancelled["usage"]["totalTokens"]==124
+    print("PASS semantic correction, independent review, trace, metering and cooperative stop")
+    server.mode = "normal"
     p1.call("DELETE", a + "?revision=" + str(saved["revision"]), 204)
     print("PASS Markdown knowledge, safe excerpts, version atomicity and generation hints")
 

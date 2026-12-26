@@ -1,3 +1,4 @@
+import { Findings } from "./Findings";
 import clsx from "clsx";
 import styles from "../../shared/styles/Studio.module.css";
 import React, { useState } from "react";
@@ -7,13 +8,7 @@ import { api, useRead } from "../../shared/api/client";
 import type { Decision, Ontology, Workspace } from "../../domain/contracts";
 import { Failure } from "../../shared/ui/RequestState";
 
-import { active, type ContextMode, type Finding, type Run, type Runner } from "./useRunner";
-
-function notes(findings: Finding[]) {
-  return findings
-    .map((f) => [f.code, f.path, f.message].filter(Boolean).join(" · "))
-    .join("；");
-}
+import { active, type Run, type Runner } from "./useRunner";
 
 export function RunMetrics({ run }: { run: Run }) {
   if (active(run) || !run.modelName) return null;
@@ -104,19 +99,16 @@ export function RunControls({
 }) {
   const { prepare, plan, submit, run, reset, error } = runner;
   const budget = plan?.budget;
-  const locked = disabled || dirty;
+  const locked = disabled || dirty || (!!ontology.lastRunId && !run && !ontology.adoptedVersionId && !review);
   const retry = run?.task;
   const pending = run?.findings.filter((f) => f.review).length ?? 0;
-  const [mode, setMode] = useState<ContextMode>("AUTO");
-  const [chosen, choose] = useState<string>();
-  const history = useRead<{ modelVersionId: string }[]>(
-    "/" + ontology.ontologyId + "/model-versions", !review && !!ontology.latestVersionId,
-  );
-  const fallback = run?.result && run.clarificationMatches && run.baseVersionId
-    ? run.baseVersionId : ontology.adoptedVersionId;
-  const base = chosen ?? fallback ?? "";
-  const ids = new Set([ontology.adoptedVersionId, ontology.latestVersionId, fallback,
-    ...(history.data ?? []).map(v => v.modelVersionId)]);
+  const harness = run?.findings.some(f => f.code === "HARNESS");
+  const stopping = run?.findings.some(f => f.code === "STOP_REQUESTED");
+  const steps = run?.findings.filter(f => f.code === "HARNESS_STEP") ?? [];
+  const base = run?.result && run.clarificationMatches && run.baseVersionId
+    ? run.baseVersionId
+    : ontology.adoptedVersionId ?? (run?.task === "IMPORT" ? run.modelVersionId :
+      run?.task === "INCREMENT" ? run.baseVersionId : undefined);
   return (
     <div data-run-controls="" className={clsx(styles.sheet, styles.runControls)}>
       {!review && (
@@ -129,47 +121,28 @@ export function RunControls({
                 : ontology.activeRunId
                   ? "离开页面不会中断任务。"
                   : base
-                    ? "自动继承起点模型和证据。仅在关键冲突无法判断时提问，回答后可再次提交。"
-                    : "可直接生成，也可先分析疑问。AI 会先核对资料，只问影响建模的关键问题。"}
+                    ? `保留版本 #${base} 和已有依据，自动核对新增资料。`
+                    : "系统会核对原文、生成本体并自动复核，只有无法判断的问题才需要你确认。"}
             </small>
           </div>
           <div className={styles.actions}>
-            {ontology.latestVersionId && (
-              <label>构建方式{" "}
-                <select disabled={locked} value={base} onChange={e => { reset(); choose(e.target.value); }}>
-                  <option value="">全量构建</option>
-                  {[...ids].map(id => id && (
-                    <option key={id} value={id}>增量 · 起点 #{id}{id === ontology.adoptedVersionId ? "（已采用）" : ""}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {base && <label>上下文{" "}
-              <select disabled={locked} value={mode} onChange={e => { reset(); setMode(e.target.value as ContextMode); }}>
-                <option value="AUTO">自动选择</option>
-                <option value="LOCAL">局部模型</option>
-                <option value="FULL">完整模型</option>
-              </select>
-            </label>}
-            {!base && <Button disabled={locked} onClick={() => prepare("CLARIFY")}>
-              分析疑问
-            </Button>}
-            <Button
-              disabled={locked}
-              type="primary"
-              onClick={() => base ? prepare("INCREMENT", false, base, mode) : prepare("GENERATE")}
-            >
-              {base ? "增量构建" : ontology.latestVersionId ? "重新生成初稿" : "生成初稿"}
+            <Button disabled={locked} type="primary" onClick={() => prepare(base, run?.status === "FAILED")}>
+              {base ? "更新本体" : ontology.latestVersionId ? "重新生成初稿" : "生成初稿"}
             </Button>
           </div>
         </div>
       )}
-      <Failure error={history.error} />
       {run && !run.modelVersionId && <RunMetrics run={run} />}
       {ontology.activeRunId && (
         <Alert
           type="info"
           icon={<Spin size="small" />}
+          description={harness && run && <>
+            <p>{stopping ? "等待当前请求结束，停止后不保存版本" : steps.at(-1)?.message || "等待自动复核"}</p>
+            <Button disabled={stopping || runner.stop.isPending}
+              onClick={() => runner.stop.mutate(run.runId)}>停止后续调用</Button>
+            <Failure error={runner.stop.error} />
+          </>}
           showIcon
           title={
             "任务 #" +
@@ -181,12 +154,12 @@ export function RunControls({
       )}
       {run?.status === "FAILED" && (
         <Alert
-          type="error"
-          title={"任务 #" + run.runId + " 失败"}
-          description={notes(run.findings)}
+          type={stopping ? "info" : "error"}
+          title={"任务 #" + run.runId + (stopping ? " 已停止" : " 失败")}
+          description={<Findings items={run.findings} />}
           action={
-            retry && retry !== "REVISE" && retry !== "IMPORT" ? (
-              <Button disabled={locked} onClick={() => prepare(retry, true, run.baseVersionId, mode)}>
+            review && retry && retry !== "REVISE" && retry !== "IMPORT" ? (
+              <Button disabled={locked} onClick={() => prepare(run.baseVersionId, true)}>
                 重试
               </Button>
             ) : retry === "REVISE" && run.baseVersionId ? (
@@ -210,10 +183,10 @@ export function RunControls({
           <Alert
             type="warning"
             title={`任务 #${run.runId} 已完成，${pending} 条规则待复核`}
-            description={notes(run.findings.filter((f) => !f.review))}
+            description={<Findings items={run.findings.filter(f => !f.review)} />}
             action={<a href={`/ontologies/${ontology.ontologyId}/versions/${run.modelVersionId}#rule-review`}>查看待复核规则</a>}
           />
-        ) : <Alert type="warning" title={notes(run.findings)} />
+        ) : <Findings items={run.findings} />
       )}
       {plan && budget && !dirty && (
         <Modal
@@ -227,7 +200,7 @@ export function RunControls({
                 " 条意见"
               : plan.request.task === "CLARIFY"
                 ? "分析疑问"
-                : plan.request.task === "INCREMENT" ? "增量构建 · 起点 #" + plan.request.baseVersionId : "生成初稿"
+                : plan.request.task === "INCREMENT" ? "更新本体 · 基于版本 #" + plan.request.baseVersionId : "生成初稿"
           }
           okText={submit.error ? "重新发送" : "确认提交"}
           cancelText="取消"
@@ -242,28 +215,21 @@ export function RunControls({
           keyboard={!submit.isPending}
           mask={{ closable: false }}
         >
-          <Alert
-            showIcon
-            type={budget.fits ? "info" : "warning"}
-            title={budget.fits ? "预计用量" : "超过预算，请减少输入"}
-            description={
-              <>
-                输入 {budget.inputTokens} ＋ 预留输出 {budget.reservedOutput} /
-                上下文上限 {budget.contextLimit} tokens　·　输出上限{" "}
-                {budget.outputLimit}
-              </>
-            }
-          />
-          <p>
-            确认后将向模型服务发送建模目标和{plan.request.task === "INCREMENT" ? "新增或更新的资料片段、起点模型（局部时包含其余概念索引）、本轮明确回答及暂缓问题文本" : "所选资料片段"}
+          {!budget.fits && <Alert type="warning" title="超过预算，请减少所选资料后重试" />}
+          <p>确认后将把建模目标、资料和回答发送给模型服务。
             {plan.request.task === "REVISE"
-              ? "、已明确回答的内容、起点模型及所选意见"
-              : plan.request.task === "GENERATE"
-                ? "，包括已明确回答的内容"
-                : ""}
-            。请先确认资料可外发。
+              ? "还会发送起点模型及所选意见。"
+              : "系统会自动核对和修复本体，期间会再次发送相关资料、候选模型和问题。最多调用 15 次，按实际用量计费，可随时停止后续调用。"}
           </p>
-          {budget.findings.length > 0 && <p>{notes(budget.findings)}</p>}
+          {budget.findings.filter(f => f.code === "INCREMENT_INPUT" || f.code === "SOURCE_UPDATED")
+            .map(f => <p key={f.code}>{f.message}</p>)}
+          <details>
+            <summary style={{cursor:"pointer"}}>查看用量估算</summary>
+            <p>单次基础输入约 {budget.inputTokens} tokens，预留输出 {budget.reservedOutput}，
+              上下文上限 {budget.contextLimit}。实际用量以模型返回为准。</p>
+            {budget.findings.filter(f => !["HARNESS","INCREMENT_INPUT","SOURCE_UPDATED","ESTIMATE_APPROXIMATE"].includes(f.code))
+              .map((f,i) => <p key={i}>{f.message}</p>)}
+          </details>
           <Failure error={error} />
         </Modal>
       )}
@@ -341,8 +307,8 @@ export function Answers({
   return (
     <div className={clsx(styles.sheet, styles.questions)}>
       <div className={styles.strip}>
-        <h2>{run.task === "INCREMENT" ? "增量构建待澄清 · 起点 #" + run.baseVersionId : "澄清问题"} · {questions.length}</h2>
-        <small>{run.task === "INCREMENT" && "本轮未创建版本。保存后请从同一起点再次增量构建。"}
+        <h2>{run.task === "INCREMENT" ? "更新前需确认 · 版本 #" + run.baseVersionId : "澄清问题"} · {questions.length}</h2>
+        <small>{run.task === "INCREMENT" && "本轮未创建版本。保存后点击「更新本体」继续。"}
           未填写的问题按跳过处理，仅明确回答会作为依据。</small>
       </div>
       {questions.map((q, i) => {

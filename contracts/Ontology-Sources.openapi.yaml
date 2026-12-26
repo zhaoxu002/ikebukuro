@@ -610,6 +610,52 @@ paths:
               $ref: '#/components/schemas/RunRequest'
       tags:
       - Runs
+  /api/v1/ontologies/{ontologyId}/runs/{runId}/stop:
+    post:
+      operationId: stopHarness
+      summary: 停止自动复核
+      parameters:
+      - name: ontologyId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: runId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: 停止自动复核
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '400':
+          description: 非法请求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 资源不可见
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 任务不可停止
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/ontologies/{ontologyId}/runs/{runId}:
     get:
       operationId: getRun
@@ -1385,6 +1431,16 @@ components:
           type: string
         message:
           $ref: '#/components/schemas/Text'
+        step: {}
+        mapping:
+          type: object
+          additionalProperties: false
+          required: [status, verified, canonicalId]
+          properties:
+            status: {enum: [LINKED, MERGED, EVIDENCE_ONLY, OUT_OF_SCOPE, PARTIAL, CONFLICT, OMITTED, INVALID]}
+            raw: {}
+            verified: {type: array, items: {type: string}}
+            canonicalId: {type: string}
         review:
           type: object
           description: 仅 RULE_REVIEW 提供。path 指向模型原始响应，original 不属于有效模型。
@@ -2335,6 +2391,20 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Question'
+    CoverageEntry:
+      type: object
+      additionalProperties: false
+      required: [status, targets]
+      properties:
+        status: {enum: [LINKED, MERGED, EVIDENCE_ONLY, OUT_OF_SCOPE, PARTIAL, CONFLICT, OMITTED]}
+        targets: {type: array, items: {type: string, pattern: '\S'}}
+        reason: {type: string, pattern: '\S'}
+      allOf:
+        - if: {properties: {status: {enum: [LINKED, MERGED, PARTIAL]}}}
+          then: {properties: {targets: {minItems: 1}}}
+          else: {properties: {targets: {maxItems: 0}}}
+        - if: {properties: {status: {const: LINKED}}}
+          else: {required: [reason]}
     ModelDelta:
       type: object
       additionalProperties: false
@@ -2380,7 +2450,12 @@ components:
               target: {type: string}
               evidenceIds: *ruleIds
         notices: {type: array, items: {type: string}}
-        coverage: {type: object, additionalProperties: {type: string}}
+        coverage:
+          type: object
+          additionalProperties:
+            oneOf:
+              - {type: string}
+              - {$ref: '#/components/schemas/CoverageEntry'}
     FeedbackRef:
       type: object
       additionalProperties: false
@@ -2467,9 +2542,16 @@ components:
         required:
         - task
         - revision
+        not:
+          required: [harness, staged]
+          properties:
+            harness: {const: true}
+            staged: {const: true}
         properties:
           task:
             const: GENERATE
+          staged: {type: boolean}
+          harness: {type: boolean}
           revision:
             $ref: '#/components/schemas/Pos'
       - type: object
@@ -2496,6 +2578,7 @@ components:
         required: [task, revision, baseVersionId]
         properties:
           task: {const: INCREMENT}
+          harness: {type: boolean}
           contextMode: {enum: [AUTO, LOCAL, FULL]}
           revision: {$ref: '#/components/schemas/Pos'}
           baseVersionId: {$ref: '#/components/schemas/Id'}

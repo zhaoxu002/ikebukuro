@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { test, expect, vi, afterEach } from "vitest";
+import { Findings } from "./Findings";
 import Studio from "../../pages/studio/Studio";
 import { RunMetrics, RunControls } from "./Runs";
 import { submitRun, useRunner } from "./useRunner";
@@ -82,6 +83,7 @@ test("over-limit estimates block submission without creating a run", async () =>
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (init.method === "POST") {
       writes.push(url);
+      expect(JSON.parse(String(init.body)).harness).toBe(true);
       return ok({
         fits: false,
         inputTokens: 200,
@@ -95,6 +97,8 @@ test("over-limit estimates block submission without creating a run", async () =>
   });
   mount();
   fireEvent.click(await screen.findByText("下一步：澄清与生成"));
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.queryByText("分析疑问")).toBeNull();
   fireEvent.click(await screen.findByText("生成初稿"));
   const submit = await screen.findByText("确认提交");
   expect(submit.closest("button")?.disabled).toBe(true);
@@ -149,7 +153,7 @@ test("metrics distinguish absent usage from zero and hide unfinished totals", ()
   expect(view.container.textContent).toBe("");
 });
 
-test("increment uses the adopted or explicitly selected base and supports full generation", async () => {
+test("one build action inherits the adopted version and chooses context automatically", async () => {
   const computed = window.getComputedStyle.bind(window);
   vi.stubGlobal("getComputedStyle", (el: Element) => computed(el));
   const current = { ...ontology, latestVersionId: "12", adoptedVersionId: "10",
@@ -166,14 +170,21 @@ test("increment uses the adopted or explicitly selected base and supports full g
     return <RunControls runner={runner} ontology={current} dirty={false} disabled={false} review={false} />;
   }
   render(<QueryClientProvider client={new QueryClient()}><Controls /></QueryClientProvider>);
-  const select = screen.getByRole<HTMLSelectElement>("combobox", { name: /构建方式/ });
-  expect(select.value).toBe("10");
-  await screen.findByText("增量 · 起点 #9");
-  fireEvent.change(select, { target: { value: "" } });
-  expect(screen.getByText("分析疑问")).toBeTruthy();
-  fireEvent.change(select, { target: { value: "9" } });
-  fireEvent.change(screen.getByRole("combobox", { name: /上下文/ }), { target: { value: "LOCAL" } });
-  fireEvent.click(screen.getByText("增量构建"));
-  await screen.findByText("增量构建 · 起点 #9");
-  expect(estimates).toEqual([{ task: "INCREMENT", revision: 2, baseVersionId: "9", contextMode: "LOCAL" }]);
+  expect(screen.queryByRole("combobox")).toBeNull();
+  fireEvent.click(screen.getByText("更新本体"));
+  await screen.findByText("更新本体 · 基于版本 #10");
+  expect(estimates).toEqual([{ task: "INCREMENT", revision: 2, baseVersionId: "10", harness: true }]);
 }, 15000);
+
+test("coverage separates evidence-only records from invalid targets and exposes raw addresses", () => {
+  render(<Findings items={[
+    {path:"/coverage/S1#0",code:"KNOWLEDGE_GAP",message:"找不到目标元素",
+      mapping:{status:"INVALID",raw:{targets:["K/Bad"]},verified:[],canonicalId:"S1#0"}},
+    {path:"/coverage/S1#1",code:"KNOWLEDGE_EXCLUDED",message:"出处",
+      mapping:{status:"EVIDENCE_ONLY",verified:[],canonicalId:"S1#1"}},
+  ]} />);
+  fireEvent.click(screen.getByText("映射错误 · 1"));
+  fireEvent.click(screen.getByText(/原始映射/));
+  expect(screen.getByText(/K\/Bad/)).toBeTruthy();
+  expect(screen.getByText("仅作证据 · 1")).toBeTruthy();
+});

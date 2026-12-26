@@ -23,8 +23,32 @@ final class InputsPrompt {
         Object contract=yaml.load(read("contracts/Ontology-Sources.openapi.yaml"));
         var models=new ObjectMapper().valueToTree(contract).at("/components/schemas");
         String common=read("prompts/common.md");
-        String modeling=common+"\n"+read("prompts/rules.md");
+        String modeling=String.join("\n",common,read("prompts/rules.md"),read("prompts/coverage.md"));
+        var draft=(ObjectNode)models.required("ModelDraft");
+        var props=(ObjectNode)draft.required("properties");
+        props.putObject("coverage").put("type","object").putObject("additionalProperties")
+            .put("$ref","#/components/schemas/CoverageEntry");
+        draft.withArray("required").add("schemaVersion").add("constraints").add("policies").add("coverage");
+        var core=draft.deepCopy();
+        core.remove("dependentRequired");
+        core.putArray("required").add("concepts").add("relations").add("inheritances").add("dataProperties");
+        ((ObjectNode)core.get("properties")).retain("concepts","relations","inheritances","dataProperties");
+        var rules=draft.deepCopy();
+        rules.remove("dependentRequired");
+        rules.putArray("required").add("constraints").add("policies").add("coverage");
+        ((ObjectNode)rules.get("properties")).retain("constraints","policies","coverage");
+        ((ObjectNode)models).set("Core",core);
+        ((ObjectNode)models).set("RuleStage",rules);
         messages=Map.of(
+            "INSPECT",common+"\n"+read("prompts/inspect.md"),
+            "AUDIT",common+"\n"+read("prompts/audit.md"),
+            "REPAIR",String.join("\n",modeling,read("prompts/repair.md"),schema(models,"ModelDraft").toString()),
+            "CORE",String.join("\n",common,
+                "只生成本体骨架。围绕 goal 合并同义对象，结合 answers 和原文为业务规则准备概念、属性、关系和继承。key 跨类型唯一，关系端点及 owner 必须已声明。knowledgeHints 仅供核实，只引用原文章节 id。严格按 Schema 输出。",
+                schema(models,"Core").toString()),
+            "RULES",String.join("\n",modeling,
+                "基于固定 skeleton 和原文生成 constraints、policies 和 coverage。不得修改骨架或复用已占用的 key。逐条核对规则、条件、例外，复杂计算和跨对象要求用有依据的文字政策保留。只返回这三个字段。",
+                schema(models,"RuleStage").toString()),
             "CLARIFY", compile(common, "clarify", models,"Questions","questions"),
             "INCREMENT", String.join("\n",modeling,read("prompts/increment.md"),schema(models,"ModelDelta").toString()),
             "GENERATE", compile(modeling, "generate", models,"ModelDraft","draft"),
@@ -38,16 +62,10 @@ final class InputsPrompt {
     private static String compile(String common,String task,JsonNode models,String name,String fixture)
         throws IOException {
         var contract=schema(models,name);
-        if(name.equals("ModelDraft")) {
-            var draft=(ObjectNode)contract.at("/$defs/ModelDraft");
-            draft.withArray("required").add("schemaVersion").add("constraints").add("policies").add("coverage");
-            ((ObjectNode)draft.get("properties")).putObject("coverage").put("type","object")
-                .putObject("additionalProperties").put("type","string");
-        }
         return String.join("\n",common,read("prompts/"+task+".md"),
             "本次新增证据的短 ID 只来自用户消息 goal、fragments（含 items）和 answers 的 id 字段。",
             "章节的 knowledgeHints 是待核实提示，不能用作证据。请核对 text 原文，仅引用原文章节的 id。",
-            "每个提示只占一个序号。旧版字符串和 origin=TABLE 补录没有分类。ENTITY 为实体，RELATION 按 subject → predicate → object 核对方向。",
+            "category 为 REFERENCE 的提示优先核对是否仅为出处。ENTITY 为实体，RELATION 按 subject → predicate → object 核对方向。",
             "RULE 为规则，CONDITION 为触发条件，EXCEPTION 为例外。核对 subject、condition、exception 和 effect 的作用范围，禁止把有条件的结果推广为普遍规则。",
             "输出 JSON Schema",contract.toString(),
             "以下示例仅说明格式，示例中的证据 ID 不属于本次输入。",name.equals("Questions") ? "{\"questions\":[]}" : read("fixtures/"+fixture+".json"));

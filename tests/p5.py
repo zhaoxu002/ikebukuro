@@ -14,7 +14,14 @@ class IncrementMock(Mock):
         status, response = super().reply(request)
         data = json.loads(request["messages"][1]["content"])
         ref = data["fragments"][0]["id"]
-        if CLARIFY in request["messages"][0]["content"]:
+        if self.mode == "increment_review" and "problems" in data:
+            result = {"upsert":{"relations":[{"key":"refundOrder","source":"Refund","target":"PurchaseOrder",
+                "label":"关联订单","evidenceIds":[ref]}]},"remove":[],"coverage":{}}
+        elif self.mode == "increment_review" and "candidate" in data:
+            result = {"issues":[]}
+        elif self.mode == "increment_review" and "逐条检查业务条件" in request["messages"][0]["content"]:
+            result = {"changes":[]}
+        elif CLARIFY in request["messages"][0]["content"]:
             questions = [{"questionId": "Q"+str(i), "question": f"业务范围{i}适用吗？",
                           "reason": "影响边界", "options": [], "evidenceIds": [ref]} for i in range(6)]
             result = {"questions": questions + [dict(questions[0], questionId="Q7")]}
@@ -30,7 +37,7 @@ class IncrementMock(Mock):
             if self.mode == "conflict" and data["answers"]:
                 result["add"]["relations"] = [{"key": "refundOrder", "label": "关联订单", "source": "Refund",
                                                "target": "PurchaseOrder", "evidenceIds": ["A1"]}]
-            if data.get("deferredQuestions"):
+            if self.mode != "increment_review" and data.get("deferredQuestions"):
                 del result["coverage"]
             elif data["answers"]:
                 result["coverage"] = []
@@ -101,6 +108,13 @@ def check(server):
     skipped_version = models + "/" + skipped["modelVersionId"]
     assert api(skipped_version+"/evidence/B1")["versionId"] == old
     assert "refundOrder" not in api(skipped_version)["turtle"]
+    server.mode = "increment_review"
+    built = run(dict(inc, revision=7, harness=True))
+    assert any("已采用修复" in f["message"] for f in built["findings"]), built["findings"]
+    revised = api(models+"/"+built["modelVersionId"])
+    assert "refundOrder" in revised["turtle"] and "Refund" not in api(models+"/"+base)["turtle"]
+    assert api(models+"/"+built["modelVersionId"]+"/evidence/B1")["versionId"]==old
+    print("PASS automatic incremental repair preserves inherited evidence and original version")
     p1.call("DELETE", path+"?revision=7", 204)
     print("PASS incremental isolation, clarification, inherited evidence, TTL and duplicate suppression")
 

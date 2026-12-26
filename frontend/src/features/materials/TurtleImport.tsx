@@ -71,7 +71,7 @@ export default function TurtleImport({ path, revision, disabled }: Props) {
           <div>可编辑范围包括 {report.concepts} 个概念、{report.dataProperties} 个属性、{report.relations} 个关系、{report.inheritances} 条继承、{report.constraints + report.policies} 条约束与规则。</div>
           {!report.concepts && <div>未识别到命名类，可保留 RDF 并在后续增量中新增概念。</div>}
           {report.findings.slice(1).map((f,i) => <div key={i}>{f.message}</div>)}
-          <div>其余内容仅保留在 TTL 中。创建后可在「澄清与生成」选择此版本作为增量起点。</div>
+          <div>其余内容仅保留在 TTL 中。采用此版本后，点击「更新本体」即可继续补充资料。</div>
         </>} />}
     </Modal>
   </>;

@@ -1,0 +1,2 @@
+独立复核 candidate 和 coverage。不要相信已有覆盖状态。逐条对照 goal、fragments 原文和明确 answers，检查漏掉的重要规则、误归为仅作证据或范围外、虚构关系、同义重复、方向、适用范围、门槛、金额单位、例外、时间条件及规则间冲突。特别检查只挂到概念却丢失条件的规则。把原文缺失、无法消除的业务歧义交给用户，不猜测。
+仅返回 {"issues":[{"target":"K/Order","problem":"缺少年度门槛","source":"S1.M1","human":false}]}。target 必须是已有元素地址 K/key、I/child/parent、hintId 或原文章节 id（新遗漏）。source 必须是输入中支持判断的原文章节、表列、回答或目标 id。human 为布尔值，只有必须人工澄清时为 true。没有问题返回 {"issues":[]}。不要抄录已报告的程序检查错误。

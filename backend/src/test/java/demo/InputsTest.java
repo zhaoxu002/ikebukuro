@@ -103,7 +103,7 @@ class InputsTest {
     @Test void structuredHintsRetainCoverageIndicesAndReadableStatements() throws Exception {
         var snap=snapshot("GENERATE",131072,8192);
         var hints=user(snap).at("/fragments/1/knowledgeHints");
-        assertEquals("订单",hints.get(0).asText());
+        assertEquals("订单",hints.at("/0/statement").asText());
         assertEquals("ENTITY",hints.at("/1/type").asText());
         assertEquals("TABLE",hints.at("/2/origin").asText());
         assertEquals("订单",snap.at("/knowledge/S2.M1#0").asText());

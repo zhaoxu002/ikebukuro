@@ -1,3 +1,4 @@
+import { Findings } from "../runs/Findings";
 import clsx from "clsx";
 import styles from "../../shared/styles/Studio.module.css";
 import React, { useState, useMemo, useEffect } from "react";
@@ -406,16 +407,7 @@ function Review({
         </div>
       )}
       {model.schemaVersion===2 && <Sample key={base} base={base} preview={preview} />}
-      {findings.length > 0 && (
-        <Alert
-          type="warning"
-          title={findings.map((f, i) => (
-            <div key={i}>
-              {f.path} {f.message}
-            </div>
-          ))}
-        />
-      )}
+      <Findings items={findings} />
       <div className={styles.reviewGrid}>
         <div>
           {panel === "model" && view === "全景图" && (
@@ -680,7 +672,7 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
       )}
       {preview.data && !preview.data.model.concepts.length && (
         <>
-          <p>此图没有可编辑的命名类。可从此版本增量构建，添加新的概念。</p>
+          <p>此图没有可编辑的命名类。采用此版本后，可通过「更新本体」添加概念。</p>
           <Button onClick={() => download(preview.data!)}>下载 TTL</Button>
           <pre className={styles.reviewScroll}>{preview.data.turtle}</pre>
         </>

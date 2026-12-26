@@ -322,7 +322,7 @@ target 固定为 MODEL、K/元素key、I/子key/父key。比如 K/hasSupplier �
 
 ## 7. 页面和验收标准
 
-前端 React 19、TypeScript、Vite、Ant Design 6、CSS Modules、原生 CSS、clsx、TanStack Query、Cytoscape.js。后端 Java 21、Spring Boot、Maven Wrapper、Jena、PostgreSQL 15+。固定流程模块化单体，运行状态使用 HTTP 轮询。原型 prototypes/Ontology-Workflow.html 展示用户路径和视觉布局，内置示例、模拟文件和本地状态不作为 API 规范。早期 Studio 页面、逐项确认、自动多轮、任意查询推断、RAG、SSE、自由聊天和协作权限均不进入本次 MVP。
+前端 React 19、TypeScript、Vite、Ant Design 6、CSS Modules、原生 CSS、clsx、TanStack Query、Cytoscape.js。后端 Java 21、Spring Boot、Maven Wrapper、Jena、PostgreSQL 15+。固定流程模块化单体，运行状态使用 HTTP 轮询。原型 prototypes/Ontology-Workflow.html 展示用户路径和视觉布局，内置示例、模拟文件和本地状态不作为 API 规范。早期 Studio 页面、逐项确认、无边界自动多轮、任意查询推断、RAG、SSE、自由聊天和协作权限均不进入本次 MVP。
 
 - /ontologies 展示卡片、创建表单、空状态。归档前提示影响范围。名称和目标保存失败保留输入。
 - /ontologies/:id 打开同一工作台，创建向导和工作台复用工作区。离开前提示保存未提交的编辑；成功以服务端响应覆盖缓存。409 时保留本地输入并提示刷新，禁止无条件覆盖。

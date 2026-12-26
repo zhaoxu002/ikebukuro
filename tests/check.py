@@ -8,7 +8,7 @@ root=Path(__file__).resolve().parents[1]
 api=yaml.safe_load((root/'contracts/Ontology-Sources.openapi.yaml').read_text())
 validate(api)
 ops={op['operationId']:op for path in api['paths'].values() for op in path.values()}
-assert len(ops)==sum(len(path) for path in api['paths'].values())==28
+assert len(ops)==sum(len(path) for path in api['paths'].values())==29
 def valid(name,value):
     schema={'components':api['components'],'$ref':'#/components/schemas/'+name}
     Draft202012Validator(schema).validate(value)
@@ -46,4 +46,11 @@ for kind,cls in [('concepts',OWL.Class),('dataProperties',OWL.DatatypeProperty),
             g.add((u,RDFS.range,ns[x['target']] if 'target' in x else XSD[x['dataType']]))
 for i in d['inheritances']:g.add((ns[i['child']],RDFS.subClassOf,ns[i['parent']]))
 assert len(g)==16 and isomorphic(g,Graph().parse(root/'fixtures/expected.ttl',format='turtle'))
-print('PASS: 28 operations, request examples, evidence IDs, 16 RDF triples')
+valid("RunRequest",{"task":"GENERATE","revision":1,"staged":True})
+valid("CoverageEntry",{"status":"LINKED","targets":["K/Order","K/Pay"]})
+valid("Finding",{"severity":"ERROR","code":"KNOWLEDGE_GAP","path":"/coverage/S1.M1#0",
+      "message":"找不到目标元素","mapping":{"status":"INVALID","canonicalId":"S1.M1#0","verified":[],"raw":"K/Bad"}})
+
+valid("RunRequest",{"task":"GENERATE","revision":1,"harness":True})
+valid("RunRequest",{"task":"INCREMENT","revision":1,"harness":True,"baseVersionId":"7"})
+print('PASS: 29 operations, request examples, evidence IDs, 16 RDF triples')

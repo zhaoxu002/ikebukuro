@@ -47,10 +47,13 @@ class Runs {
 
     // Construct canonical objects in lexical key order. Array order is part of the request.
     static ObjectNode request(byte[] data) {
-        var n=body(data,"revision","task","baseVersionId","feedback","contextMode");
+        var n=body(data,"revision","task","baseVersionId","feedback","contextMode","staged","harness");
         String task=n.path("task").asText();
         if (!Set.of("CLARIFY","GENERATE","REVISE","INCREMENT").contains(task)) throw invalid("/task");
         var result=JsonNodeFactory.instance.objectNode();
+        if (n.has("harness") && (!Set.of("GENERATE","INCREMENT").contains(task) || !n.get("harness").isBoolean()
+                || n.path("harness").asBoolean() && n.path("staged").asBoolean())) throw invalid("/harness");
+        if (n.has("staged") && (!task.equals("GENERATE") || !n.get("staged").isBoolean())) throw invalid("/staged");
         if (!task.equals("INCREMENT") && n.has("contextMode")) throw invalid("/contextMode");
         if (task.equals("REVISE")) {
             result.put("baseVersionId",reference(n,"baseVersionId",""));
@@ -63,14 +66,19 @@ class Runs {
                     .put("revision",revision(item,path));
             }
         } else if (task.equals("INCREMENT")) {
-            fields(n,"","revision","task","baseVersionId","contextMode");
+            fields(n,"","revision","task","baseVersionId","contextMode","harness");
+            if (n.path("harness").asBoolean()) result.put("harness",true);
             if (n.has("contextMode")) {
                 String mode=required(n,"contextMode",8);
                 if (!Set.of("AUTO","FULL","LOCAL").contains(mode)) throw invalid("/contextMode");
                 result.put("contextMode",mode);
             }
             result.put("baseVersionId",reference(n,"baseVersionId",""));
-        } else fields(n,"","revision","task");
+        } else {
+            fields(n,"","revision","task","staged","harness");
+            if (n.path("harness").asBoolean()) result.put("harness",true);
+            if (n.path("staged").asBoolean()) result.put("staged",true);
+        }
         return result.put("revision",revision(n,"")).put("task",task);
     }
 
@@ -129,6 +137,23 @@ class Runs {
         if (req.path("task").asText().equals("REVISE")) feedback.bind(oid,rid,snapshot.required("feedback"));
         db.update("update ontology set updated_at=clock_timestamp() where id=?",oid);
         return get(ontologyId,rid.toString());
+    }
+
+    @PostMapping("/runs/{runId}/stop")
+    @Transactional
+    public ObjectNode stop(@PathVariable String ontologyId,@PathVariable String runId) {
+        int changed=db.update("""
+            update generation_run set findings=findings || ?::jsonb
+            where ontology_id=? and id=? and status in ('QUEUED','RUNNING')
+            and snapshot->'request'->>'harness'='true'
+            and not findings @> '[{"code":"STOP_REQUESTED"}]'::jsonb
+            """, """
+            [{"severity":"INFO","code":"STOP_REQUESTED","path":"","message":"正在停止，已发出的请求可能计费"}]
+            """,id(ontologyId),id(runId));
+        var result=get(ontologyId,runId);
+        if (changed==0 && !result.path("findings").findValuesAsText("code").contains("STOP_REQUESTED"))
+            throw fail(409,"NOT_ACTIVE","","没有可停止的自动复核任务");
+        return result;
     }
 
     @GetMapping("/runs/{runId}")
