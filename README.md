@@ -39,6 +39,13 @@ DATABASE_URL 使用指向现有库的 PostgreSQL 连接串（postgresql:// 开�
 
 默认使用 https://api.deepseek.com 的 deepseek-flash。可在后端覆盖 DEEPSEEK_MODEL 和 DEEPSEEK_BASE_URL，地址不含 /chat/completions。除本地回环测试外仅支持 HTTPS。没有密钥仍可管理资料并估算预算，提交任务返回 MODEL_NOT_CONFIGURED。预算按字节保守估算，实际用量以供应商为准。
 
+### 排查生成任务
+
+在后端控制台搜索 `LLM run=任务编号`。失败时查看 stage、code 和 path。出现 COVERAGE_IGNORED 时，日志会显示本轮知识点数、模型返回的条目数、保留条目数及忽略原因。保留条目还要核对目标和证据，最终以 linked 和 gaps 为准。
+
+仅在使用测试数据时，可在 `backend/.env` 写入 `IKEBUKURO_LLM_DEBUG=true` 后重启后端。重新提交任务，在同一编号下对照 expectedIds 与 coverage。调试日志还会打印模型最终回复片段，包括未能解析的回复。单条分别截取前 4096、8192、16384 个字符，换行使用 JSON 转义。不会主动打印请求、鉴权头或推理字段，但模型回复可能包含资料原文。调试结束后删除该设置或改为 false 并重启，妥善清理调试日志。
+
+
 ## 批量导入 Markdown 与后台解析
 
 1. 在「目标与资料」点「批量导入与后台解析」，一次选择多个 .md 或 .markdown 文件。文件逐份静态保存，请等待导入进度完成。此时尚未调用模型，可以关闭弹窗，稍后再启动。

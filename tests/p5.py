@@ -30,6 +30,10 @@ class IncrementMock(Mock):
             if self.mode == "conflict" and data["answers"]:
                 result["add"]["relations"] = [{"key": "refundOrder", "label": "关联订单", "source": "Refund",
                                                "target": "PurchaseOrder", "evidenceIds": ["A1"]}]
+            if data.get("deferredQuestions"):
+                del result["coverage"]
+            elif data["answers"]:
+                result["coverage"] = []
             if self.mode == "bad":
                 result["add"]["concepts"][0]["evidenceIds"] = ["B1"]
         response["choices"][0]["message"]["content"] = json.dumps(result)
@@ -75,7 +79,9 @@ def check(server):
     assert api(path+"/runs/"+question["runId"]+"/evidence/S1.M1")["versionId"] == new
     save(3, [old, new], clarificationRunId=question["runId"],
          decisions=[{"questionId": "Q1", "state": "ANSWERED", "text": "关联"}])
-    candidate = run(dict(inc, revision=4))["modelVersionId"]
+    result = run(dict(inc, revision=4))
+    assert "COVERAGE_IGNORED" in {f["code"] for f in result["findings"]}
+    candidate = result["modelVersionId"]
     request = json.loads(server.requests[-1]["messages"][1]["content"])
     assert [f["text"] for f in request["fragments"]] == ["客户可以提交退款申请"]
     version = models + "/" + candidate

@@ -76,6 +76,10 @@ class Mock(ThreadingHTTPServer):
             if mode == "unknown":
                 refs = ["S999.Z1"]
             payload = draft(refs)
+            if mode == "mixed_coverage":
+                section = json.loads(user["content"])["fragments"][0]["id"]
+                payload = draft([section])
+                payload["coverage"] = {section + "#0": "K/PurchaseOrder", section + "#1": "K/Supplier"}
             if mode == "partial_rules":
                 policy = dict(key="GoodPolicy", scope=payload["concepts"][0]["key"], when=[],
                               modality="MUST", requirement="审批", evidenceIds=["A1"])
@@ -393,7 +397,12 @@ def markdown(server):
     assert latest["current"]["versionNo"] == 4
     ws = dict(p1.EMPTY, sourceVersionIds=[vid], allowPartial=True)
     saved = p1.call("PUT", a, 200, dict(create, revision=1, workspace=ws))
-    wait(a, api(a + "/runs", {"task": "GENERATE", "revision": saved["revision"]}, 202, uuid4().hex))
+    server.mode = "mixed_coverage"
+    result = wait(a, api(a + "/runs", {"task": "GENERATE", "revision": saved["revision"]}, 202, uuid4().hex))
+    assert {"COVERAGE_IGNORED", "KNOWLEDGE_LINKED"} <= {f["code"] for f in result["findings"]}
+    preview = api(a + "/model-versions/" + result["modelVersionId"])
+    assert "coverage" not in preview["model"] and "PurchaseOrder" in preview["turtle"]
+    server.mode = "normal"
     section = json.loads(server.requests[-1]["messages"][1]["content"])["fragments"][0]
     assert section["text"] == quotes[0] and section["knowledgeHints"] == [hint]
     p1.call("DELETE", a + "?revision=" + str(saved["revision"]), 204)

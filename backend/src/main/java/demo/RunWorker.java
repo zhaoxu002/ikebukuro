@@ -3,6 +3,9 @@ package demo;
 import static demo.Store.*;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.*;
@@ -14,6 +17,8 @@ import java.util.*;
 @Profile("p1")
 @EnableScheduling
 class RunWorker {
+    private static final Logger log=LoggerFactory.getLogger(RunWorker.class);
+    private final boolean debugOutput;
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
     private final DeepSeek client;
@@ -24,7 +29,8 @@ class RunWorker {
     private volatile Long active;
 
     RunWorker(JdbcTemplate db,TransactionTemplate tx,DeepSeek client,Versions versions,ObjectMapper json,
-              Diffs diffs,Feedback feedback) {
+              Diffs diffs,Feedback feedback,@Value("${IKEBUKURO_LLM_DEBUG:false}") boolean debugOutput) {
+        this.debugOutput=debugOutput;
         this.db=db;
         this.tx=tx;
         this.client=client;
@@ -73,6 +79,7 @@ class RunWorker {
     private void execute(Job job) {
         ObjectNode usage=JsonNodeFactory.instance.objectNode();
         Finding error;
+        String stage="provider";
         try {
             JsonNode response=client.call(job.snapshot());
             // Keep counts only. Never persist upstream messages, reasoning or error bodies.
@@ -82,7 +89,14 @@ class RunWorker {
                 if (count.isIntegralNumber() && count.canConvertToLong() && count.longValue()>=0)
                     usage.set(field,count);
             }
+            stage="parse";
+            if (debugOutput) {
+                var reply=response.at("/choices/0/message/content");
+                log.info("LLM run={} task={} chars={} assistant={}",job.rid(),job.task(),
+                    reply.asText("").length(),excerpt(reply,16384));
+            }
             var content=DeepSeek.content(response);
+            stage="questions";
             var refs=job.snapshot().required("refs");
             boolean increment=job.task().equals("INCREMENT");
             if (job.task().equals("CLARIFY") || (increment && !content.path("questions").isEmpty())) {
@@ -94,10 +108,22 @@ class RunWorker {
                 refs.fieldNames().forEachRemaining(id->fragments.addObject().put("id",id));
                 var notes=new ArrayList<Finding>();
                 JsonNode delta=null;
-                JsonNode coverage;
+                stage="coverage";
+                var hints=job.snapshot().path("knowledge");
+                var raw=content.path("coverage");
+                var coverage=normalizeCoverage(hints,raw,notes);
+                if (!notes.isEmpty())
+                    log.warn("LLM run={} task={} coverageType={} expected={} received={} accepted={} reason={}",
+                        job.rid(),job.task(),raw.getNodeType(),hints.size(),raw.size(),coverage.size(),notes.getFirst().message());
+                if (debugOutput) {
+                    var ids=json.createArrayNode();
+                    hints.fieldNames().forEachRemaining(ids::add);
+                    log.info("LLM run={} expectedIds={} coverage={}",job.rid(),excerpt(ids,4096),excerpt(raw,8192));
+                }
+                stage="intake";
                 if (increment) {
                     delta=content;
-                    coverage=delta.path("coverage");
+                    if (delta instanceof ObjectNode obj) obj.set("coverage",coverage);
                     var input=parseJson(job.snapshot().at("/payload/messages/1/content").asText());
                     var visible=(ObjectNode)input.required("baseModel");
                     var full=job.snapshot().has("mergeBase") ? (ObjectNode)job.snapshot().get("mergeBase") : visible;
@@ -108,13 +134,15 @@ class RunWorker {
                         ? parseJson(job.snapshot().at("/payload/messages/1/content").asText()).required("baseModel")
                         : MissingNode.getInstance();
                     if (content.has("schemaVersion")) RuleIntake.prepare(content,content,base,refs,false,notes);
-                    coverage=content instanceof ObjectNode obj ? obj.remove("coverage") : null;
+                    if (content instanceof ObjectNode obj) obj.remove("coverage");
                 }
                 if (Set.of("v2.1","v2.2","v2.3").contains(job.snapshot().path("promptVersion").asText())
                     && !content.has("schemaVersion")) throw invalid("/schemaVersion");
+                stage="validation";
                 var warnings=new Validation().check(content,context);
                 warnings.addAll(notes);
-                reviewCoverage(job.snapshot().path("knowledge"),coverage,content,warnings);
+                reviewCoverage(hints,coverage,content,warnings);
+                stage="projection";
                 var model=Codec.roundTrip(content,warnings,job.snapshot().required("namespace").asText());
                 if ((increment || job.task().equals("REVISE")) && diffs.unchanged(job.oid(),
                         id(job.snapshot().at("/request/baseVersionId").asText()),job.snapshot(),model.model())) {
@@ -122,7 +150,13 @@ class RunWorker {
                     notes.add(new Finding("WARNING","NO_CHANGE","","本轮模型和依据均未变化，请复核"));
                     model=new Preview(model.model(),model.turtle(),notes);
                 }
+                stage="save";
                 finish(job,null,model,usage,delta,null);
+                log.info("LLM run={} task={} concepts={} rules={} review={} linked={} gaps={}",job.rid(),job.task(),
+                    content.path("concepts").size(),content.path("policies").size()+content.path("constraints").size(),
+                    warnings.stream().filter(f->f.review()!=null).count(),
+                    warnings.stream().filter(f->f.code().equals("KNOWLEDGE_LINKED")).count(),
+                    warnings.stream().filter(f->f.code().equals("KNOWLEDGE_GAP")).count());
             }
             return;
         } catch (Problem e) {
@@ -130,28 +164,59 @@ class RunWorker {
         } catch (Validation.Invalid e) {
             error=new Finding("ERROR",e.code,e.path,e.getMessage());
         } catch (RuntimeException e) {
+            log.error("LLM run={} stage={} exception={} location={}",job.rid(),stage,e.getClass().getName(),
+                Arrays.stream(e.getStackTrace()).filter(f->f.getClassName().startsWith("demo.")).findFirst().orElse(null));
             error=new Finding("ERROR","RESULT_FAILED","","生成结果无法校验或保存，请检查模型配置");
         }
+        log.warn("LLM run={} task={} stage={} code={} path={}",job.rid(),job.task(),stage,error.code(),
+            excerpt(TextNode.valueOf(error.path()),256));
         finish(job,null,null,usage,null,error);
+    }
+
+    // Keep untrusted output on one log line. Never log the request, headers or reasoning.
+    static String excerpt(JsonNode node,int limit) {
+        if (node.isMissingNode()) return "MISSING";
+        String text=node.toString();
+        return text.length()<=limit ? text : text.substring(0,limit)+"…";
+    }
+
+    // Coverage is advisory. Only canonical entries may enter the persisted change set.
+    static ObjectNode normalizeCoverage(JsonNode hints,JsonNode raw,List<Finding> notes) {
+        var result=JsonNodeFactory.instance.objectNode();
+        if (!raw.isObject()) {
+            if (!raw.isMissingNode() || !hints.isEmpty())
+                notes.add(new Finding("WARNING","COVERAGE_IGNORED","/coverage",
+                    "知识覆盖应为对象，实际为 "+raw.getNodeType()+"，已按未提供处理"));
+            return result;
+        }
+        int unknown=0,invalid=0;
+        var entries=raw.fields();
+        while (entries.hasNext()) {
+            var entry=entries.next();
+            var value=entry.getValue();
+            if (!hints.has(entry.getKey())) unknown++;
+            else if (!value.isTextual() || value.asText().isBlank() || value.asText().indexOf(0)>=0) invalid++;
+            else result.put(entry.getKey(),value.asText().strip());
+        }
+        if (unknown+invalid>0)
+            notes.add(new Finding("WARNING","COVERAGE_IGNORED","/coverage",
+                "已忽略 "+unknown+" 个未知知识点编号、"+invalid+" 个无效值，保留 "+result.size()+" 条待核对记录"));
+        return result;
     }
 
     static void reviewCoverage(JsonNode hints,JsonNode coverage,JsonNode model,List<Finding> findings) {
         var addresses=Rules.entries(model);
-        if(coverage!=null) {
-            if(!coverage.isObject()) throw invalid("/coverage");
-            coverage.fields().forEachRemaining(e->{
-                if(!hints.has(e.getKey())||!e.getValue().isTextual()) throw invalid("/coverage");
-            });
-        }
         hints.fields().forEachRemaining(e->{
             var id=e.getKey();
-            String target=coverage==null?"":coverage.path(id).asText();
+            String target=coverage.path(id).asText("");
             var row=addresses.get(target);
             var source=id.substring(0,id.lastIndexOf('#'));
             boolean linked=row!=null && java.util.stream.StreamSupport.stream(row.path("evidenceIds").spliterator(),false).anyMatch(v->source.equals(v.asText()));
+            String reason=target.isEmpty()?"无有效覆盖记录":target.startsWith("?")?target.substring(1):
+                row==null?"找不到目标元素":"目标元素未引用该章节";
             findings.add(new Finding(linked?"INFO":"WARNING",linked?"KNOWLEDGE_LINKED":"KNOWLEDGE_GAP",
                 "/coverage/"+id,e.getValue().asText()+" · "+(linked?"已关联 "+target+"，请核对语义":
-                    "未覆盖 "+(target.startsWith("?")?target.substring(1):""))));
+                    "未覆盖 · "+reason)));
         });
     }
 

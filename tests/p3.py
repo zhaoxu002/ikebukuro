@@ -41,6 +41,7 @@ class RevisionMock(Mock):
                 model["dataProperties"][0]["description"] = "供应商预计送达日"
             if self.mode == "unchanged":
                 model["concepts"].reverse()
+                model["coverage"] = None
         elif "questions" not in json.loads(response["choices"][0]["message"]["content"]):
             refs = ["G1"]
             if self.mode == "file":
@@ -197,7 +198,8 @@ def run(server):
     server.mode = "unchanged"
     retried = finish(revise(v1, restored))
     v3 = retried["modelVersionId"]
-    assert retried["runId"] != failed["runId"] and "NO_CHANGE" in {f["code"] for f in retried["findings"]}
+    assert retried["runId"] != failed["runId"]
+    assert {"COVERAGE_IGNORED", "NO_CHANGE"} <= {f["code"] for f in retried["findings"]}
     assert diff(v1, v3)["feedback"][0]["target"] == "MODEL"
     cross = diff(v2, v3)
     assert not cross["feedback"] and cross["changes"] and all(not c["feedbackIds"] for c in cross["changes"])
