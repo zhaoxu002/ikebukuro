@@ -50,10 +50,10 @@ export function useFeedback(base: string, runner?: Runner) {
     targets: new Set(entries.map((f) => f.target)),
     edit,
     setEdit,
-    open(target: string, before?: Entry) {
+    open(target: string, before?: Entry, suggestion = "") {
       runner?.reset();
       save.reset();
-      setEdit({ target, before, text: before?.text ?? "" });
+      setEdit({ target, before, text: before?.text ?? suggestion });
     },
     list,
     save,

@@ -1,8 +1,8 @@
-import { Findings } from "../runs/Findings";
+import { Findings, reviewRisks } from "../runs/Findings";
 import clsx from "clsx";
 import styles from "../../shared/styles/Studio.module.css";
 import React, { useState, useMemo, useEffect } from "react";
-import { Alert, Button, Checkbox, Input, Radio, Spin, Tag } from "antd";
+import { Alert, Button, Checkbox, Input, Modal, Radio, Spin, Tag } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, useRead } from "../../shared/api/client";
 import type { Ontology, Fragment } from "../../domain/contracts";
@@ -79,7 +79,25 @@ export function Download({ path, id }: { path: string; id: string }) {
   );
 }
 
-function RuleReview({ preview, base }: { preview: Preview; base: string }) {
+function ruleContext(original: unknown, model: Model, path: string) {
+  const row = original && typeof original === "object" ? original as Record<string, unknown> : {};
+  const name = (key: unknown, items: {key: string; label: string}[]) =>
+    typeof key === "string" ? items.find(item => item.key === key)?.label || key : "";
+  const scope = name(row.scope, model.concepts);
+  const property = name(row.property, [...model.dataProperties, ...model.relations]);
+  return {
+    key: typeof row.key === "string" ? row.key : path,
+    description: [scope && `适用对象「${scope}」`, property && `检查字段「${property}」`].filter(Boolean).join("，"),
+  };
+}
+
+function RuleReview({ preview, base, suggest, disabled }: {
+  preview: Preview;
+  base: string;
+  suggest?: (text: string) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
   const pending = preview.findings.filter((f) => f.review);
   const model = preview.model;
   if (!pending.length) return null;
@@ -87,24 +105,36 @@ function RuleReview({ preview, base }: { preview: Preview; base: string }) {
     <section id="rule-review" aria-label="待复核规则">
       <Alert
         type="warning"
-        title={`${pending.length} 条规则待复核 · 以下提案未纳入候选模型或 TTL`}
-        description={
-          <>
-            <p>候选模型包含 {model.concepts.length} 个概念、{model.dataProperties.length} 个属性、
-              {model.relations.length} 个关系、{model.constraints?.length ?? 0} 条约束、{model.policies?.length ?? 0} 条政策。</p>
-            {pending.map(({ path, message, review }, i) => review && (
-              <details key={i}>
-                <summary>{path} · {message}</summary>
-                <p>模型返回的原始规则</p>
-                <pre className={styles.reviewScroll}>{JSON.stringify(review.original, null, 2)}</pre>
-                {review.evidenceIds.length ? review.evidenceIds.map((id) => (
-                  <Citation key={id} base={base} id={id} />
-                )) : <p>没有可回查的依据</p>}
-              </details>
-            ))}
-          </>
-        }
+        title={`${pending.length} 条规则待复核 · 这些提案未写入模型和 TTL`}
+        description="请先核对原文。若遗漏会影响使用，请提交修订意见；若可以接受，可直接采用当前版本。"
+        action={<Button onClick={() => setOpen(true)}>核对依据与处理</Button>}
       />
+      <Modal open={open} onCancel={() => setOpen(false)} footer={null} width={720}
+        title="待复核规则" styles={{body:{overflow:"auto",maxHeight:"68vh",overflowWrap:"anywhere"}}}>
+        <p>当前模型包含 {model.concepts.length} 个概念、{model.dataProperties.length} 个属性、
+          {model.relations.length} 个关系、{model.constraints?.length ?? 0} 条约束、{model.policies?.length ?? 0} 条政策。</p>
+        {suggest && <p>请在意见中说明规则适用于谁、满足什么条件、应得到什么结果。保存后，在「继续改进」中勾选意见并提交修订。</p>}
+        {pending.map(({ path, message, review }, i) => {
+          if (!review) return null;
+          const { key, description } = ruleContext(review.original, model, path);
+          return <section key={i} className={styles.versions}>
+            <h3>{key}　<Tag>{review.retainedBase ? "已保留原规则" : "未纳入"}</Tag></h3>
+            {description && <p>{description}</p>}
+            <p>{message}</p>
+            {review.evidenceIds.length ? review.evidenceIds.map(id => (
+              <Citation key={id} base={base} id={id} />
+            )) : <p>没有可回查的依据，请在意见中补充原文出处。</p>}
+            <details>
+              <summary>查看原始规则 · {path}</summary>
+              <pre className={styles.reviewScroll}>{JSON.stringify(review.original, null, 2)}</pre>
+            </details>
+            {suggest && <Button disabled={disabled} onClick={() => {
+              setOpen(false);
+              suggest(`请核对规则 ${key}（${review.evidenceIds.join("、") || "待补充依据"}）。${description ? description + "。" : ""}${message}\n修订建议：`);
+            }}>为此规则提意见</Button>}
+          </section>;
+        })}
+      </Modal>
     </section>
   );
 }
@@ -406,8 +436,6 @@ function Review({
             : "没有匹配的元素"}
         </div>
       )}
-      {model.schemaVersion===2 && <Sample key={base} base={base} preview={preview} />}
-      <Findings items={findings} />
       <div className={styles.reviewGrid}>
         <div>
           {panel === "model" && view === "全景图" && (
@@ -542,6 +570,15 @@ function Review({
   );
   return (
     <>
+      <RuleReview preview={preview} base={base} disabled={disabled || feedback.busy}
+        suggest={runner ? text => {
+          switchPanel("feedback");
+          feedback.open("MODEL", undefined, text);
+        } : undefined} />
+      <div className={styles.reviewBar}>
+        <Findings items={findings} />
+        {model.schemaVersion === 2 && <Sample base={base} preview={preview} />}
+      </div>
       <Radio.Group
         data-review-switch="" className={styles.reviewSwitch}
         aria-label="审阅模块"
@@ -605,6 +642,8 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
       );
     },
   });
+  const [confirmId, setConfirmId] = useState<string>();
+  const risks = reviewRisks(preview.data?.findings ?? []);
   if (!id) return null;
   const chosen = history.data?.find((x) => x.modelVersionId === id);
   const href = "/ontologies" + path + "/versions/";
@@ -651,14 +690,25 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
             type="primary"
             loading={adopt.isPending}
             disabled={disabled || !preview.data || !chosen}
-            onClick={() => adopt.mutate()}
+            onClick={() => {
+              if (risks.pending || risks.unfinished || risks.questions || risks.errors) setConfirmId(id);
+              else adopt.mutate();
+            }}
           >
             确认采用 #{id}
           </Button>
         )}
       </div>
       <Failure error={history.error || preview.error || adopt.error} />
-      {preview.data && <RuleReview key={"review-" + base} preview={preview.data} base={base} />}
+      <Modal title={`确认采用版本 #${id}？`} open={confirmId === id}
+        cancelText="返回核对" okText="仍然采用当前版本"
+        okButtonProps={{disabled:disabled || !preview.data || !chosen}}
+        onCancel={() => setConfirmId(undefined)}
+        onOk={() => { setConfirmId(undefined); adopt.mutate(); }}>
+        {risks.pending > 0 && <p>{risks.pending} 条待复核提案不会生效。已保留的旧规则仍有效。</p>}
+        {risks.unfinished && <p>自动复核未完成，请确认关键条款没有遗漏。</p>}
+        {!!(risks.questions || risks.errors) && <p>请核对构建记录和知识覆盖中的提示。业务疑问 {risks.questions} 条，错误 {risks.errors} 条。</p>}
+      </Modal>
       {preview.data?.runId && (
         <VersionMetrics path={path} runId={preview.data.runId} />
       )}
@@ -672,6 +722,8 @@ export default function Versions({ path, ontology, disabled, runner }: Props) {
       )}
       {preview.data && !preview.data.model.concepts.length && (
         <>
+          <RuleReview preview={preview.data} base={base} />
+          <Findings items={preview.data.findings.filter(f => !f.review)} />
           <p>此图没有可编辑的命名类。采用此版本后，可通过「更新本体」添加概念。</p>
           <Button onClick={() => download(preview.data!)}>下载 TTL</Button>
           <pre className={styles.reviewScroll}>{preview.data.turtle}</pre>
@@ -712,24 +764,51 @@ type Report = {
 };
 function Sample({base,preview}:{base:string;preview:Preview}) {
   const [text,setText]=useState(JSON.stringify([{id:"sample",types:[preview.model.concepts[0].key],values:{}}],null,2));
-  const request=useMutation({
-    mutationFn:async()=>api<Report>(base+"/validate","POST",{instances:JSON.parse(text)}),
+  const [open, setOpen] = useState(false);
+  const validate = (instances: unknown[]) => api<Report>(base + "/validate", "POST", { instances });
+  const request = useMutation({
+    mutationFn: async () => {
+      let instances: unknown;
+      try {
+        instances = JSON.parse(text);
+      } catch {
+        throw new Error("无法读取 JSON，请检查双引号、逗号和括号。");
+      }
+      if (!Array.isArray(instances) || !instances.length)
+        throw new Error("请在方括号内填写至少一条样例。只需导出规则时，直接点击「下载 SHACL」。");
+      return validate(instances);
+    },
+  });
+  const shapes = useMutation({
+    mutationFn: () => validate([]),
+    onSuccess: data => download({...preview, modelVersionId:preview.modelVersionId+"-shapes", turtle:data.shapes}),
   });
   const status:Record<string,string>={PASS:"通过",FAIL:"违规",UNKNOWN:"无法判定",SKIPPED:"未触发",REVIEW:"需复核"};
   const data=request.data;
-  return <details>
-    <summary>样例数据校验与 SHACL 导出</summary>
-    <p>填写 JSON 数组，values 中每个属性填数组，关系填同批实例 ID。十进制用字符串。样例不会保存。仅导出形状时可填 []。</p>
-    <Input.TextArea aria-label="样例数据" rows={6} value={text} disabled={request.isPending}
-      onChange={e=>{setText(e.target.value);request.reset();}} />
-    <Button loading={request.isPending} onClick={()=>request.mutate()}>校验样例</Button>
-    {request.error && <Alert type="error" title={request.error.message}/>}
-    {data && <>
-      <Button onClick={()=>download({...preview,modelVersionId:preview.modelVersionId+"-shapes",turtle:data.shapes})}>下载 SHACL</Button>
-      <p>导出仅包含无条件数据约束。未导出项 {data.omitted.join("、")||"无"}</p>
-      {Object.entries(data.inferred??{}).map(([id,types])=><p key={id}>{id} 的推断类型 {types.join("、")}</p>)}
-      {data.checks.map((r,i)=><p key={i}>{r.id} · {r.key} · {status[r.status]} {r.detail}</p>)}
-      {!data.checks.length && <p>无适用检查项</p>}
-    </>}
-  </details>;
+  return <>
+    <Button onClick={() => setOpen(true)}>样例数据校验与 SHACL 导出</Button>
+    <Modal open={open} title="用样例检查规则" width={680} footer={null} onCancel={() => setOpen(false)}
+      styles={{body:{maxHeight:"68vh",overflow:"auto",overflowWrap:"anywhere"}}}>
+      <p>想知道一条业务数据能否通过模型检查？用下方样例试一试，看看有没有缺少必填项或取值不符合要求的地方。样例不会保存。</p>
+      <details>
+        <summary>如何填写 JSON 样例？</summary>
+        <p>最外层用方括号包住所有记录。id 是这条记录的编号，types 填模型中的概念标识，values 填属性和关系。</p>
+        <p>每个值都用方括号包起来。小数写成字符串，如 <code>["12.50"]</code>。关系填同批另一条记录的编号，如 <code>["supplier1"]</code>。</p>
+      </details>
+      <Input.TextArea aria-label="样例数据" rows={7} value={text} disabled={request.isPending}
+        onChange={e=>{setText(e.target.value);request.reset();}} />
+      <Button type="primary" loading={request.isPending} onClick={()=>request.mutate()}>校验样例</Button>
+      {request.error && <Alert type="error" title={request.error.message} />}
+      {data && <>
+        {Object.entries(data.inferred??{}).map(([id,types])=><p key={id}>{id} 的推断类型 {types.join("、")}</p>)}
+        {data.checks.map((r,i)=><p key={i}>{r.id} · {r.key} · {status[r.status]} {r.detail}</p>)}
+        {!data.checks.length && <p>无适用检查项</p>}
+      </>}
+      <h3>在其他系统中使用规则</h3>
+      <p>SHACL 是描述数据校验规则的标准格式。无需填写样例即可下载，文件只包含无条件的数量、范围和枚举约束。</p>
+      <Button loading={shapes.isPending} onClick={() => shapes.mutate()}>下载 SHACL</Button>
+      <Failure error={shapes.error} />
+      {shapes.data && <p>未导出项：{shapes.data.omitted.join("、") || "无"}</p>}
+    </Modal>
+  </>;
 }

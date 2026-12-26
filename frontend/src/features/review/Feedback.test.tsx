@@ -21,7 +21,7 @@ afterEach(() => {
   history.replaceState(null, "", "/");
 });
 
-function mount(failed = false) {
+function mount(failed = false, findings: unknown[] = []) {
   // jsdom does not support Ant Modal’s scrollbar pseudo-element measurement.
   const computed = window.getComputedStyle.bind(window);
   vi.stubGlobal("getComputedStyle", (el: Element) => computed(el));
@@ -74,7 +74,7 @@ function mount(failed = false) {
         { modelVersionId: "11", createdAt: new Date().toISOString() },
       ]);
     if (path.endsWith("/model-versions/11"))
-      return ok({ modelVersionId: "11", model, turtle: "ttl", findings: [] });
+      return ok({ modelVersionId: "11", model, turtle: "ttl", findings });
     if (path.endsWith("/feedback")) {
       if (method === "POST")
         notes.push({ ...body, status: "DRAFT", feedbackId: "7", revision: 1 });
@@ -184,4 +184,19 @@ test("A12: retry refreshes released revisions and keeps unselected drafts out", 
   fireEvent.click(screen.getByText(/^取\s*消$/));
   fireEvent.click(screen.getByText("模型可视化"));
   expect(screen.getByText("下载 TTL").closest("[hidden]")).toBeNull();
+});
+
+test("a rejected proposal opens an editable model note without submitting it", async () => {
+  const { writes } = mount(false, [{
+    code: "RULE_REVIEW", path: "/constraints/0/property", message: "无法使用该属性",
+    review: {original: {key: "C1"}, evidenceIds: ["S1.M3", "S1.M6"], retainedBase: true},
+  }]);
+  await click("核对依据与处理");
+  expect(screen.getByText("已保留原规则")).toBeTruthy();
+  await click("为此规则提意见");
+  const input = await screen.findByPlaceholderText("描述希望改进的内容") as HTMLTextAreaElement;
+  expect(input.value).toContain("C1（S1.M3、S1.M6）");
+  expect(writes).toHaveLength(0);
+  await edit("请分开表示考核结果和加入日期");
+  expect(writes[0].body).toEqual({target:"MODEL",text:"请分开表示考核结果和加入日期"});
 });

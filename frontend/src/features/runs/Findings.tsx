@@ -1,4 +1,5 @@
-import { Alert } from "antd";
+import { useState } from "react";
+import { Button, Modal, Space, Tag } from "antd";
 import type { Finding } from "./useRunner";
 
 const labels: Record<string,string> = {
@@ -6,12 +7,61 @@ const labels: Record<string,string> = {
   MERGED: "已合并", LINKED: "已关联", EVIDENCE_ONLY: "仅作证据", OUT_OF_SCOPE: "范围外",
 };
 
+const incomplete = ["INSPECTION_INCOMPLETE", "REVIEW_INCOMPLETE"];
+const business = ["NEEDS_CLARIFICATION", "SEMANTIC_GAP"];
+
+export function reviewRisks(items: Finding[]) {
+  return {
+    pending: items.filter(f => f.review).length,
+    unfinished: items.some(f => incomplete.includes(f.code)),
+    questions: items.filter(f => business.includes(f.code)).length,
+    errors: items.filter(f => f.severity === "ERROR" && !f.review).length,
+  };
+}
+
+function Message({ item }: { item: Finding }) {
+  const { code, message, path } = item;
+  const split = code === "COVERAGE_IGNORED" ? message.indexOf("原始映射 ") : -1;
+  return <li>
+    {code === "NEEDS_CLARIFICATION" && <Tag>请确认业务含义</Tag>}
+    {code === "SEMANTIC_GAP" && <Tag>请核对原文</Tag>}
+    {item.severity === "ERROR" && <Tag color="error">错误</Tag>}
+    {split < 0 ? message : message.slice(0, split)}
+    {path && <small>　{path}</small>}
+    {split >= 0 && <details><summary>原始映射</summary><code>{message.slice(split + "原始映射 ".length)}</code></details>}
+  </li>;
+}
+
 export function Findings({ items }: { items: Finding[] }) {
   const steps = items.filter(f => f.code === "HARNESS_STEP");
   const general = items.filter(f => !f.mapping &&
     !["HARNESS_STEP","HARNESS","ESTIMATE_APPROXIMATE","STAGED"].includes(f.code));
   const mapped = items.filter(f => f.mapping);
+  const [panel, setPanel] = useState<"build" | "coverage">();
+  const { unfinished, questions, errors } = reviewRisks(items);
+  const groups = [
+    { title: "复核缺口", rows: general.filter(f => incomplete.includes(f.code) || f.code === "HINT_REJECTED") },
+    { title: "业务疑问", rows: general.filter(f => business.includes(f.code)) },
+    { title: "构建提示", rows: general.filter(f => ![...incomplete, ...business, "HINT_REJECTED", "NORMALIZED_NUMBER"].includes(f.code)) },
+    { title: "自动处理（通常无需操作）", rows: general.filter(f => f.code === "NORMALIZED_NUMBER") },
+  ];
   return <>
+    <Space wrap>
+      {unfinished && <Tag color="warning">复核未完成</Tag>}
+      {errors > 0 && <Tag color="error">{errors} 条错误</Tag>}
+      {questions > 0 && <Tag color="warning">{questions} 条业务疑问</Tag>}
+      {!!(general.length || steps.length) && <Button onClick={() => setPanel("build")}>构建记录</Button>}
+      {mapped.length > 0 && <Button onClick={() => setPanel("coverage")}>知识覆盖 · {mapped.length}</Button>}
+    </Space>
+    <Modal open={!!panel} title={panel === "coverage" ? "知识覆盖" : "构建记录"}
+      width={760} footer={null} onCancel={() => setPanel(undefined)} destroyOnHidden
+      styles={{body:{maxHeight:"68vh",overflow:"auto",overflowWrap:"anywhere"}}}>
+    {panel === "build" && <>
+      {(unfinished || questions > 0) && <p>请先核对相关原文和适用范围。需要修正时，可在版本的「继续改进」中提交整体意见。</p>}
+      {groups.map(({title, rows}) => rows.length > 0 && <section key={title}>
+        <strong>{title} · {rows.length}</strong>
+        <ul>{rows.map((item,i) => <Message key={i} item={item} />)}</ul>
+      </section>)}
     {steps.length > 0 && <details>
       <summary style={{cursor:"pointer"}}>自动复核记录 · {steps.at(-1)?.message}</summary>
       <ol style={{maxHeight:360,overflow:"auto"}}>
@@ -22,15 +72,10 @@ export function Findings({ items }: { items: Finding[] }) {
         </li>)}
       </ol>
     </details>}
-    {general.length > 0 && <Alert
-      type={general.some(f => f.severity === "ERROR") ? "error" :
-        general.every(f => f.severity === "INFO") ? "info" : "warning"}
-      title={general.map((f,i) => <div key={i}>{f.code === "NEEDS_CLARIFICATION" ? "请确认业务含义 · " :
-        f.code === "SEMANTIC_GAP" ? "请核对原文 · " : f.path+" "}{f.message}</div>)}
-    />}
-    {mapped.length > 0 && <section aria-label="知识覆盖" style={{overflowWrap:"anywhere"}}>
+    </> }
+    {panel === "coverage" && <section aria-label="知识覆盖" style={{overflowWrap:"anywhere"}}>
       <strong>知识覆盖 · {mapped.length} 条原始记录</strong>
-      <p>按章节依据核对目标，业务含义仍需复核。合并记录保留原编号。</p>
+      <p>查看每条原文关联了哪些模型元素。请优先检查映射错误、未覆盖和冲突的条目。</p>
       {Object.entries(labels).map(([status,label]) => {
         const rows = mapped.filter(f => f.mapping?.status === status);
         return rows.length > 0 && <details key={status}>
@@ -45,5 +90,6 @@ export function Findings({ items }: { items: Finding[] }) {
         </details>;
       })}
     </section>}
+    </Modal>
   </>;
 }

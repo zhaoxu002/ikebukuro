@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
   fireEvent,
   cleanup,
 } from "@testing-library/react";
@@ -41,6 +42,8 @@ afterEach(() => {
   history.replaceState(null, "", "/");
 });
 function show(path: string, v2=false, findings: unknown[] = []) {
+  const computed = window.getComputedStyle.bind(window);
+  vi.stubGlobal("getComputedStyle", (el: Element) => computed(el));
   history.replaceState(null, "", path);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -156,11 +159,45 @@ test("review displays excluded proposals and only loads cited evidence on demand
     review: { original: { key: "RejectedPolicy" }, evidenceIds: ["S3"], retainedBase: false },
   }]);
   await screen.findByText(/1 条规则待复核/);
-  fireEvent.click(screen.getByText(/例外缺少条件/));
-  expect(screen.getByText(/RejectedPolicy/)).toBeTruthy();
+  fireEvent.click(screen.getByText("核对依据与处理"));
+  expect(screen.getByText(/例外缺少条件/)).toBeTruthy();
+  fireEvent.click(screen.getByText(/查看原始规则/));
+  expect(screen.getByText(/"RejectedPolicy"/)).toBeTruthy();
   expect(calls.some((c) => c.url.includes("/evidence/"))).toBe(false);
-  const section = screen.getByLabelText("待复核规则");
-  fireEvent.click(section.querySelector("details details summary")!);
+  fireEvent.click(within(screen.getByRole("dialog")).getByText("查看依据 · S3"));
   await screen.findByText("目标原文");
   expect(calls.some((c) => c.url.endsWith("/model-versions/12/evidence/S3"))).toBe(true);
+});
+
+test("export ignores unfinished samples and requests only shapes", async () => {
+  const {calls} = show("/ontologies/7/versions/12", true);
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.stubGlobal("URL", {createObjectURL: () => "blob:shapes", revokeObjectURL: () => {}});
+  fireEvent.click(await screen.findByText("样例数据校验与 SHACL 导出"));
+  fireEvent.change(screen.getByLabelText("样例数据"), {target: {value:"["}});
+  fireEvent.click(screen.getByText("校验样例"));
+  await screen.findByText(/无法读取 JSON/);
+  fireEvent.click(screen.getByText("下载 SHACL"));
+  await waitFor(() => expect(click).toHaveBeenCalledOnce());
+  expect(calls.filter(c => c.url.endsWith("/validate")).map(c => c.body)).toEqual(['{"instances":[]}']);
+});
+
+test("build details stay in the dialog and incomplete review requires adoption confirmation", async () => {
+  const {calls} = show("/ontologies/7/versions/12", false, [
+    {code:"REVIEW_INCOMPLETE",path:"/issues",message:"保留最近有效候选"},
+    {code:"SEMANTIC_GAP",path:"/audit/a",message:"S1.M3 · 资格范围扩大"},
+    {code:"NORMALIZED_NUMBER",path:"/constraints/1",message:"已转换数值"},
+    {code:"COVERAGE_IGNORED",severity:"ERROR",path:"/coverage",message:'未知编号。原始映射 {"a":1}'},
+  ]);
+  await screen.findByText("复核未完成");
+  expect(screen.queryByText(/资格范围扩大/)).toBeNull();
+  fireEvent.click(screen.getByText("构建记录"));
+  expect(screen.getByText("业务疑问 · 1")).toBeTruthy();
+  expect(screen.getByText(/自动处理/)).toBeTruthy();
+  expect(screen.getByText(/"a":1/).closest("details")?.open).toBe(false);
+  fireEvent.click(screen.getByRole("button", {name:"Close"}));
+  fireEvent.click(screen.getByText("确认采用 #12"));
+  expect(calls.some(c => c.url.endsWith("/adopt"))).toBe(false);
+  fireEvent.click(screen.getByText("仍然采用当前版本"));
+  await waitFor(() => expect(calls.some(c => c.url.endsWith("/12/adopt"))).toBe(true));
 });

@@ -183,6 +183,7 @@ test("coverage separates evidence-only records from invalid targets and exposes 
     {path:"/coverage/S1#1",code:"KNOWLEDGE_EXCLUDED",message:"出处",
       mapping:{status:"EVIDENCE_ONLY",verified:[],canonicalId:"S1#1"}},
   ]} />);
+  fireEvent.click(screen.getByText("知识覆盖 · 2"));
   fireEvent.click(screen.getByText("映射错误 · 1"));
   fireEvent.click(screen.getByText(/原始映射/));
   expect(screen.getByText(/K\/Bad/)).toBeTruthy();
