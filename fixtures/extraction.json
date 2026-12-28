@@ -1,0 +1,22 @@
+[
+  {"id":"alias","text":"采购订单又称采购单。","expected":[{"type":"ENTITY","subject":"采购订单","aliases":["采购单"]}]},
+  {"id":"relation","text":"采购单由供应商履行。","expected":[{"type":"RELATION","subject":"供应商","predicate":"履行","object":"采购单"}]},
+  {"id":"direction","text":"采购员向部门经理提交申请。","expected":[{"type":"RELATION","subject":"采购员","predicate":"提交","object":"申请"}]},
+  {"id":"inheritance","text":"紧急订单是一种采购订单。","expected":[{"type":"RELATION","subject":"紧急订单","predicate":"是一种","object":"采购订单"}]},
+  {"id":"approval","text":"采购订单金额超过10000元时，部门经理必须审批。","expected":[{"type":"RULE","subject":"采购订单","condition":"金额超过10000元","actor":"部门经理","action":"审批","modality":"MUST","threshold":{"property":"金额","op":"GT","value":"10000","unit":"元"}}]},
+  {"id":"inclusive","text":"订单金额不低于100元时必须复核。","expected":[{"type":"RULE","subject":"订单","condition":"金额不低于100元","modality":"MUST","threshold":{"property":"金额","op":"GE","value":"100","unit":"元"}}]},
+  {"id":"decimal","text":"退款金额低于1.50元时可免审。","expected":[{"type":"RULE","subject":"退款","modality":"MAY","threshold":{"property":"金额","op":"LT","value":"1.50","unit":"元"}}]},
+  {"id":"prohibition","text":"已归档合同不得修改。","expected":[{"type":"RULE","subject":"合同","condition":"已归档","action":"修改","modality":"MUST_NOT"}]},
+  {"id":"permission","text":"草稿订单可撤回。","expected":[{"type":"RULE","subject":"订单","condition":"草稿","action":"撤回","modality":"MAY"}]},
+  {"id":"required","text":"订单提交后必须填写供应商。","expected":[{"type":"RULE","subject":"订单","condition":"提交后","modality":"MUST","effect":"必须填写供应商"}]},
+  {"id":"exception","text":"订单必须审批。紧急订单除外，可先执行后补审批。","expected":[{"type":"RULE","subject":"订单","modality":"MUST","action":"审批"},{"type":"EXCEPTION","subject":"订单","exception":"紧急订单","effect":"可先执行后补审批"}]},
+  {"id":"activation","text":"付款成功后开通服务。","expected":[{"type":"CONDITION","subject":"服务","condition":"付款成功后","effect":"开通服务"}]},
+  {"id":"time","text":"申请逾期3天后触发提醒。","expected":[{"type":"CONDITION","subject":"申请","condition":"逾期3天后","effect":"触发提醒"}]},
+  {"id":"table","text":"|环节|执行人|要求|\n|---|---|---|\n|验收|客户|必须签字|","expected":[{"type":"RULE","subject":"验收","actor":"客户","modality":"MUST","action":"签字"}]},
+  {"id":"branch","text":"试用产品可免费开通。按需产品按小时计费。","expected":[{"type":"RULE","subject":"试用产品","modality":"MAY","action":"免费开通"},{"type":"RULE","subject":"按需产品","effect":"按小时计费"}]},
+  {"id":"multiple","text":"客户提交申请。客服审核申请。","expected":[{"type":"RELATION","subject":"客户","object":"申请","predicate":"提交"},{"type":"RELATION","subject":"客服","object":"申请","predicate":"审核"}]},
+  {"id":"reference","text":"# 合同\n该合同由法务审查。","expected":[{"type":"RELATION","subject":"法务","predicate":"审查","object":"合同"}]},
+  {"id":"repeated","text":"# 国内订单\n必须备案。\n# 海外订单\n无需备案。","expected":[{"type":"RULE","subject":"国内订单","modality":"MUST","action":"备案"},{"type":"RULE","subject":"海外订单","effect":"无需备案"}]},
+  {"id":"conflict-a","text":"财务必须复核发票。","expected":[{"type":"RULE","subject":"发票","actor":"财务","modality":"MUST","action":"复核"}]},
+  {"id":"conflict-b","text":"财务禁止复核发票。","expected":[{"type":"RULE","subject":"发票","actor":"财务","modality":"MUST_NOT","action":"复核"}]}
+]

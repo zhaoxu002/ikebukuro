@@ -78,8 +78,8 @@ class InputsTest {
             "private.example","sourceVersionIds","localId","span","versionId","revision","clarificationRunId"))
             assertFalse(user(snap).toString().contains(hidden),hidden);
         assertEquals("disabled",snap.at("/payload/thinking/type").asText());
-        assertEquals(131072,snap.at("/budget/contextLimit").intValue());
-        assertEquals(24576,snap.at("/payload/max_tokens").intValue());
+        assertEquals(200000,snap.at("/budget/contextLimit").intValue());
+        assertEquals(30000,snap.at("/payload/max_tokens").intValue());
         assertEquals(1024+snap.get("payload").toString().getBytes(UTF_8).length,snap.at("/budget/inputTokens").intValue());
         assertTrue(snap.at("/budget/fits").asBoolean());
         String system=snap.at("/payload/messages/0/content").asText();

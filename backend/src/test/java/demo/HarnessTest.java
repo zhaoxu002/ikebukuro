@@ -83,7 +83,9 @@ class HarnessTest {
             {"section":"S1","quote":"虚构","statement":"免审","category":"EXCEPTION"}]}
             """;
         var rules="""
-            {"constraints":[],"policies":[],"coverage":{"S1#0":"K/Order","S1#R1_0":"K/Order"}}
+            {"constraints":[],"policies":[{"key":"Review","scope":"Order","conditionText":"超过千元",
+              "modality":"MUST","requirement":"复审","exceptions":[],"evidenceIds":["S1"]}],
+              "coverage":{"S1#0":"K/Order","S1#R1_0":"K/Review"}}
             """;
         var audit="""
             {"issues":[{"source":"S1","target":"S1#0","problem":"复审人是谁？","human":true}]}

@@ -22,15 +22,13 @@ class MarkdownJobs {
     private final Store store;
     private final TransactionTemplate tx;
     private final Sources sources;
-    private final MarkdownKnowledge knowledge;
     private volatile Long active;
 
-    MarkdownJobs(JdbcTemplate db, Store store, TransactionTemplate tx, Sources sources, MarkdownKnowledge knowledge) {
+    MarkdownJobs(JdbcTemplate db, Store store, TransactionTemplate tx, Sources sources) {
         this.db = db;
         this.store = store;
         this.tx = tx;
         this.sources = sources;
-        this.knowledge = knowledge;
     }
 
     @PostMapping
@@ -99,7 +97,7 @@ class MarkdownJobs {
             """,job.sid(),job.input()).stream().findFirst().orElseThrow(Store::missing);
         String raw = (String)row.get("raw_content");
         ObjectNode parsed = MarkdownParser.parse(raw);
-        knowledge.enrich(raw,parsed);
+        sources.enrich((Long)row.get("ontology_id"),job.sid(),raw,parsed);
 
         // Publish the version and complete the job together. A lost worker cannot publish late.
         tx.executeWithoutResult(status -> {

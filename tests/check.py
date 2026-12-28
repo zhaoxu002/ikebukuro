@@ -22,6 +22,9 @@ for req in load('requests'):
 doc=(root/'docs/Ontology-Sources.md').read_text()
 knowledge,parsed,samples=map(json.loads,re.findall(r'```json\n(.*?)```',doc,re.S))
 valid("KnowledgePoint",knowledge)
+valid("KnowledgePoint",dict(knowledge, actor="经理", action="审批", modality="MUST",
+    threshold={"property":"金额","op":"GT","value":"100","unit":"元"}))
+valid("KnowledgePoint",{"type":"ENTITY","subject":"采购订单","aliases":["采购单"],"quote":"采购订单又称采购单","statement":"采购订单又称采购单"})
 valid("TurtleImport",{"content":"<a> <b> <c> .","revision":1,"previewOnly":True})
 valid("RunRequest",{"task":"INCREMENT","revision":1,"baseVersionId":"1","contextMode":"LOCAL"})
 valid("RunRequest",{"task":"INCREMENT","revision":1,"baseVersionId":"1"})

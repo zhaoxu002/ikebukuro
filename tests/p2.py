@@ -388,7 +388,7 @@ def markdown(server):
     server.mode = "normal"
     count = len(server.requests)
     for bad in ({"type": "SQL"}, {"parseMode": "AUTO"}, {"content": "password: secret"},
-                {"content": "x" * 160000}):
+                {"content": "x" * 900000}):
         p1.call("POST", path, 422, {**body, **bad})
     assert len(server.requests) == count and not p1.get(path)
     doc = p1.call("POST", path, 201, body)
@@ -427,13 +427,13 @@ def markdown(server):
     assert p1.get(source) == winning
     server.mode = "normal"
     latest = p1.call("POST", versions, 201, dict(replace, baseVersionId=winning["current"]["versionId"]))
-    assert latest["current"]["parserVersion"] == "markdown-llm-3"
+    assert latest["current"]["parserVersion"] == "markdown-llm-4"
     assert latest["current"]["versionNo"] == 4
     ws = dict(p1.EMPTY, sourceVersionIds=[vid], allowPartial=True)
     saved = p1.call("PUT", a, 200, dict(create, revision=1, workspace=ws))
     server.mode = "mixed_coverage"
     result = wait(a, api(a + "/runs", {"task": "GENERATE", "revision": saved["revision"]}, 202, uuid4().hex))
-    assert {"COVERAGE_IGNORED", "KNOWLEDGE_LINKED"} <= {f["code"] for f in result["findings"]}
+    assert {"COVERAGE_IGNORED", "KNOWLEDGE_GAP"} <= {f["code"] for f in result["findings"]}
     preview = api(a + "/model-versions/" + result["modelVersionId"])
     assert "coverage" not in preview["model"] and "PurchaseOrder" in preview["turtle"]
     server.mode = "normal"
@@ -474,8 +474,17 @@ def markdown(server):
     assert len(server.requests)==before+1 and cancelled["usage"]["totalTokens"]==124
     print("PASS semantic correction, independent review, trace, metering and cooperative stop")
     server.mode = "normal"
+    small = "# 订单\n需审批"
+    src = p1.call("POST", path, 201, dict(body, content=small))
+    endpoint = path + "/" + src["sourceId"]
+    text = "# 新订单\n需审批\n" + small
+    changed = p1.call("POST", endpoint + "/versions", 201,
+                      {"baseVersionId": src["current"]["versionId"], "content": text, "parseMode": "LLM"})
+    parts, _ = p1.inspect_version(endpoint, changed, text, "SUCCESS")
+    assert parts[1]["reused"] and parts[1]["units"][0]["span"]["startLine"] == 4
+    assert [part["id"] for part in json.loads(server.requests[-1]["messages"][1]["content"])["sections"]] == ["M1"]
     p1.call("DELETE", a + "?revision=" + str(saved["revision"]), 204)
-    print("PASS Markdown knowledge, safe excerpts, version atomicity and generation hints")
+    print("PASS Markdown knowledge, safe excerpts, version atomicity, section reuse and generation hints")
 
 
 def batch_markdown(server):
@@ -525,12 +534,12 @@ def batch_markdown(server):
     assert success["current"]["versionNo"] == 2
     failed = status(second, "FAILED")
     assert failed["current"] == second["current"] and failed["parseJob"]["message"]
-    assert len(server.requests) == count + 2
+    assert len(server.requests) == count + 3
     api(jobs, batch, 409, code="VERSION_CONFLICT")
     server.mode = "normal"
     assert api(jobs, {"versionIds": [two]}, 202)["accepted"] == 1
     assert status(second, "SUCCEEDED")["current"]["versionNo"] == 2
-    assert len(server.requests) == count + 3
+    assert len(server.requests) == count + 4
     server.mode = "block"
     server.entered.clear()
     server.release.clear()

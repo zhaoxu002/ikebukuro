@@ -60,7 +60,7 @@ function ImportDialog({
       const url = source ? path + "/" + source.sourceId + "/versions" : path;
       const fields = source ? { baseVersionId: source.current.versionId } : { name, type };
       const body = { ...fields, content, ...(type === "MARKDOWN" && { parseMode: mode }) };
-      return api<Source>(url, "POST", body, undefined, smart ? 210000 : 60000);
+      return api<Source>(url, "POST", body, undefined, smart ? 3600000 : 60000);
     },
     onSuccess: done,
   });
@@ -149,7 +149,7 @@ function ImportDialog({
             </Radio.Group>
             {smart ? (
               <Alert type="warning" showIcon
-                title="将把过滤后的章节发送至后端配置的 DeepSeek 服务，提取知识点并消耗模型额度。请确认资料允许外发。"
+                title="将分批发送过滤后的章节到 DeepSeek。每份最多 32 批，每批最多重试一次，按实际调用计费。请确认资料允许外发。长文档建议使用后台解析。"
               />
             ) : <small>按标题整理章节，保留原文，导入时不调用模型。</small>}
           </>
@@ -215,6 +215,13 @@ function Point({ point: p }: { point: KnowledgePoint }) {
       <Tag color={color}>{label}</Tag>{p.statement}
       {p.type && <small>
         {p.type === "RELATION" ? <>{p.subject} → {p.predicate} → {p.object}</> : <>主体 · {p.subject}</>}
+        {p.type === "ENTITY" && p.aliases && <><br />别名 · {p.aliases.join("、")}</>}
+        {"actor" in p && p.actor && <><br />执行者 · {p.actor}</>}
+        {"modality" in p && p.modality && <><br />要求 · {{ MUST: "必须", MUST_NOT: "禁止", MAY: "允许" }[p.modality]}</>}
+        {"action" in p && p.action && <><br />动作 · {p.action}</>}
+        {"threshold" in p && p.threshold && <><br />门槛 · {p.threshold.property}
+          {{ GT: " > ", GE: " ≥ ", LT: " < ", LE: " ≤ ", EQ: " = " }[p.threshold.op]}
+          {p.threshold.value}{p.threshold.unit}</>}
         {"condition" in p && p.condition && <><br />条件 · {p.condition}</>}
         {p.type === "EXCEPTION" && <><br />例外情形 · {p.exception}</>}
         {"effect" in p && <><br />结果 · {p.effect}</>}
@@ -223,6 +230,10 @@ function Point({ point: p }: { point: KnowledgePoint }) {
     </span>
   );
 }
+
+const unitLabels = {
+  UNPROCESSED: "未处理", PARTIAL: "部分提取", AMBIGUOUS: "定位歧义", NO_FACT: "无业务事实", MATCHED: "摘录已匹配",
+};
 
 export function Preview({ version }: { version: Version }) {
   const {
@@ -235,6 +246,11 @@ export function Preview({ version }: { version: Version }) {
     target.current?.scrollIntoView?.({ block: "nearest" });
   }, [span]);
   const [filter, setFilter] = useState("");
+  const [unitFilter, setUnitFilter] = useState("");
+  const [limit, setLimit] = useState(50);
+  const units = fragments.flatMap(f => f.units ?? []);
+  const selectedUnits = units.filter(u => u.state === unitFilter);
+  const pending = units.filter(u => !["MATCHED", "NO_FACT"].includes(u.state)).length;
   const counts = new Map<string, number>();
   let total = 0;
   const groups = new Map<string, Fragment[]>();
@@ -255,7 +271,23 @@ export function Preview({ version }: { version: Version }) {
         {version.parserVersion}　·　{version.fragmentCount} 个片段　·　
         {version.issueCount} 条提示
       </small>
-      {total > 0 && (
+      {units.length > 0 && <label className={styles.knowledgeFilter}>
+        原文核对{" "}
+        <select value={unitFilter} onChange={e => {
+          const state = e.target.value;
+          setUnitFilter(state);
+          setLimit(50);
+          setSpan(state ? units.find(u => u.state === state)?.span : fragments[0]?.span);
+        }}>
+          <option value="">按章节查看（{units.length} 个单元，{pending} 个待核对）</option>
+          {Object.entries(unitLabels).map(([state, label]) => {
+            const n = units.filter(u => u.state === state).length;
+            return n > 0 && <option key={state} value={state}>{label}（{n}）</option>;
+          })}
+        </select>
+        <small>按句子及表格行核对。摘录匹配只表示文字可定位，请核对条件和例外。</small>
+      </label>}
+      {total > 0 && !unitFilter && (
         <label className={styles.knowledgeFilter}>
           知识类型 {" "}
           <select value={filter} onChange={e => {
@@ -271,6 +303,16 @@ export function Preview({ version }: { version: Version }) {
       )}
       <div className={styles.preview}>
         <div>
+          {unitFilter ? <>
+            {selectedUnits.slice(0, limit).map(u => (
+              <button type="button" key={u.span.start} aria-pressed={span === u.span} onClick={() => setSpan(u.span)}>
+                <b>第 {u.span.startLine} 行 · {unitLabels[u.state]}</b>
+                <small>{rawContent.slice(u.span.start, Math.min(u.span.start + 160, u.span.end))}</small>
+                {u.reason && <small>{u.reason}</small>}
+              </button>
+            ))}
+            {selectedUnits.length > limit && <button type="button" onClick={() => setLimit(limit + 50)}>显示更多原文</button>}
+          </> : <>
           {issues.map((issue, i) => (
             <button
               type="button"
@@ -292,7 +334,7 @@ export function Preview({ version }: { version: Version }) {
                   aria-pressed={f.span === span}
                   onClick={() => setSpan(f.span)}
                 >
-                  {describe(f)}
+                  {describe(f)}{f.reused && <Tag>沿用上版提取结果</Tag>}
                   {f.knowledge?.map((point, i) =>
                     (!filter || category(point) === filter) && <Point key={i} point={point} />
                   )}
@@ -303,6 +345,7 @@ export function Preview({ version }: { version: Version }) {
               ))}
             </div>
           ))}
+          </>}
         </div>
         <pre>
           {span ? (

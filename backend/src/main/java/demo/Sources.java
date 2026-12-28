@@ -6,6 +6,7 @@ import demo.sources.parser.SqlParser;
 import static demo.Store.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -205,10 +206,21 @@ class Sources {
                 store.lock(oid);
                 if (sid != null) checkBase(oid, sid, base);
             });
-            knowledge.enrich(text,parsed);
+            enrich(oid,sid,text,parsed);
             parser = MarkdownKnowledge.VERSION;
         }
         return new Document(text,hash(encoded),parsed,parser);
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void enrich(long oid,Long sid,String text,ObjectNode parsed) {
+        JsonNode previous=null;
+        if (sid!=null) {
+            var ids=db.queryForList(SUMMARY+ACTIVE+" AND s.id=? AND v.parser_version=? AND v.parse_status='SUCCESS' ORDER BY v.version_no DESC LIMIT 1",
+                oid,sid,MarkdownKnowledge.VERSION);
+            if (!ids.isEmpty()) previous=version(Long.toString(oid),Long.toString(sid),ids.getFirst().get("version_id").toString());
+        }
+        knowledge.enrich(text,parsed,previous);
     }
 
     @Transactional

@@ -52,13 +52,24 @@ export type Span = {
   startLine: number;
   endLine: number;
 };
+export type SourceUnit = {
+  span: Span;
+  state: "MATCHED" | "PARTIAL" | "AMBIGUOUS" | "UNPROCESSED" | "NO_FACT";
+  reason?: string;
+};
+type RuleDetails = {
+  actor?: string;
+  action?: string;
+  modality?: "MUST" | "MUST_NOT" | "MAY";
+  threshold?: { property: string; op: "GT" | "GE" | "LT" | "LE" | "EQ"; value: string; unit?: string };
+};
 export type KnowledgePoint = { statement: string; quote: string } & (
   | { type?: undefined; origin?: "TABLE" }
-  | { type: "ENTITY"; subject: string }
+  | { type: "ENTITY"; subject: string; aliases?: string[] }
   | { type: "RELATION"; subject: string; predicate: string; object: string; condition?: string }
-  | { type: "RULE"; subject: string; effect: string; condition?: string }
-  | { type: "CONDITION"; subject: string; condition: string; effect: string }
-  | { type: "EXCEPTION"; subject: string; exception: string; effect: string; condition?: string }
+  | RuleDetails & { type: "RULE"; subject: string; effect: string; condition?: string }
+  | RuleDetails & { type: "CONDITION"; subject: string; condition: string; effect: string }
+  | RuleDetails & { type: "EXCEPTION"; subject: string; exception: string; effect: string; condition?: string }
 );
 export type Fragment = {
   localId: string;
@@ -71,6 +82,8 @@ export type Fragment = {
   comment?: string;
   titlePath?: string[];
   knowledge?: KnowledgePoint[];
+  units?: SourceUnit[];
+  reused?: boolean;
   constraintType?: string;
   columns?: string[];
   refTable?: string;

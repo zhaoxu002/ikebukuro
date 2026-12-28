@@ -103,7 +103,7 @@ export default function MarkdownBatch({ base, sources, disabled, close, initialS
             </div>;
           })}
         </div>
-        <Alert type="warning" showIcon title="启动后会将所选资料中过滤后的章节发送给 DeepSeek，按份消耗模型额度。请确认允许外发。"
+        <Alert type="warning" showIcon title="启动后会将所选资料中过滤后的章节发送给 DeepSeek，每份最多 32 批，每批最多重试一次，按实际调用计费。请确认允许外发。"
           description="后台逐份解析，可关闭页面。成功后新增版本，工作区已选版本不变。"/>
         <Failure error={start.error || upload.error} />
       </div>

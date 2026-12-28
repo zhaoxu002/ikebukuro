@@ -115,3 +115,26 @@ test("knowledge filters retain the evidence and distinguish exceptions, suppleme
   expect(screen.getByText(/例外情形 · 加急/).textContent).toContain("结果 · 免审");
   expect(screen.getByText("原文「加急申请免审」")).toBeTruthy();
 });
+
+test("原文核对按 UTF-16 位置高亮漏掉的句子，展示门槛和别名", () => {
+  const rawContent = "订单📎金额超过100元需审批。\r\n紧急订单免审。";
+  const start = rawContent.indexOf("紧急");
+  const span = { start: 0, end: rawContent.length, startLine: 1, endLine: 2 };
+  render(<Preview version={{
+    versionId: "5", versionNo: 4, parserVersion: "markdown-llm-4", parseStatus: "PARTIAL",
+    fragmentCount: 1, issueCount: 1, createdAt: "", rawContent,
+    parsedContent: { issues: [{ code: "SOURCE_GAP", message: "请复核" }], fragments: [{
+      kind: "SECTION", localId: "M1", titlePath: [], span,
+      units: [{ state: "UNPROCESSED", span: { ...span, start, startLine: 2 } }],
+      knowledge: [
+        { type: "ENTITY", subject: "订单", aliases: ["采购单"], statement: "订单", quote: "订单" },
+        { type: "RULE", subject: "订单", condition: "超过100元", threshold: { property: "金额", op: "GT", value: "100", unit: "元" },
+          modality: "MUST", action: "审批", effect: "需审批", statement: "订单金额超过100元需审批", quote: "金额超过100元需审批" },
+      ],
+    }] },
+  }} />);
+  expect(screen.getByText(/门槛 · 金额 > 100元/)).toBeTruthy();
+  expect(screen.getByText(/别名 · 采购单/)).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox", { name: /原文核对/ }), { target: { value: "UNPROCESSED" } });
+  expect(document.querySelector("mark")?.textContent).toBe("紧急订单免审。");
+});

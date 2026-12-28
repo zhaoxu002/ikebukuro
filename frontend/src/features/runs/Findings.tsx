@@ -7,14 +7,14 @@ const labels: Record<string,string> = {
   MERGED: "已合并", LINKED: "已关联", EVIDENCE_ONLY: "仅作证据", OUT_OF_SCOPE: "范围外",
 };
 
-const incomplete = ["INSPECTION_INCOMPLETE", "REVIEW_INCOMPLETE"];
+const incomplete = ["INSPECTION_INCOMPLETE", "REVIEW_INCOMPLETE", "SOURCE_GAP"];
 const business = ["NEEDS_CLARIFICATION", "SEMANTIC_GAP"];
 
 export function reviewRisks(items: Finding[]) {
   return {
     pending: items.filter(f => f.review).length,
     unfinished: items.some(f => incomplete.includes(f.code)),
-    questions: items.filter(f => business.includes(f.code)).length,
+    questions: items.filter(f => business.includes(f.code) || f.mapping?.status === "CONFLICT").length,
     errors: items.filter(f => f.severity === "ERROR" && !f.review).length,
   };
 }
@@ -41,7 +41,7 @@ export function Findings({ items }: { items: Finding[] }) {
   const { unfinished, questions, errors } = reviewRisks(items);
   const groups = [
     { title: "复核缺口", rows: general.filter(f => incomplete.includes(f.code) || f.code === "HINT_REJECTED") },
-    { title: "业务疑问", rows: general.filter(f => business.includes(f.code)) },
+    { title: "业务疑问", rows: items.filter(f => business.includes(f.code) || f.mapping?.status === "CONFLICT") },
     { title: "构建提示", rows: general.filter(f => ![...incomplete, ...business, "HINT_REJECTED", "NORMALIZED_NUMBER"].includes(f.code)) },
     { title: "自动处理（通常无需操作）", rows: general.filter(f => f.code === "NORMALIZED_NUMBER") },
   ];
@@ -50,7 +50,8 @@ export function Findings({ items }: { items: Finding[] }) {
       {unfinished && <Tag color="warning">复核未完成</Tag>}
       {errors > 0 && <Tag color="error">{errors} 条错误</Tag>}
       {questions > 0 && <Tag color="warning">{questions} 条业务疑问</Tag>}
-      {!!(general.length || steps.length) && <Button onClick={() => setPanel("build")}>构建记录</Button>}
+      {!!(general.length || steps.length || questions) && <Button onClick={() => setPanel("build")}>构建记录</Button>}
+      {mapped.some(f => f.mapping?.status === "PARTIAL") && <Tag color="warning">存在部分覆盖</Tag>}
       {mapped.length > 0 && <Button onClick={() => setPanel("coverage")}>知识覆盖 · {mapped.length}</Button>}
     </Space>
     <Modal open={!!panel} title={panel === "coverage" ? "知识覆盖" : "构建记录"}
@@ -75,7 +76,7 @@ export function Findings({ items }: { items: Finding[] }) {
     </> }
     {panel === "coverage" && <section aria-label="知识覆盖" style={{overflowWrap:"anywhere"}}>
       <strong>知识覆盖 · {mapped.length} 条原始记录</strong>
-      <p>查看每条原文关联了哪些模型元素。请优先检查映射错误、未覆盖和冲突的条目。</p>
+      <p>这里只统计已提取的知识点。请优先检查部分覆盖、冲突和映射错误。原文遗漏可在资料预览中核对。</p>
       {Object.entries(labels).map(([status,label]) => {
         const rows = mapped.filter(f => f.mapping?.status === status);
         return rows.length > 0 && <details key={status}>

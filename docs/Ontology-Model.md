@@ -286,7 +286,7 @@ POST /chat/completions，Authorization 使用 Bearer 密钥。Content-Type 为 a
 {"model":"<DEEPSEEK_MODEL>","stream":false,"thinking":{"type":"disabled"},"response_format":{"type":"json_object"},"max_tokens":4096,"messages":[{"role":"system","content":"<公共约束、任务提示、展开后的 JSON Schema 和示例>"},{"role":"user","content":"<序列化后的输入 JSON>"}]}
 ```
 
-依次拼接 prompts/common.md 与任务提示。CLARIFY 追加 clarify.md，GENERATE 追加 generate.md，REVISE 依次追加 generate.md 和 revise.md，附自包含 Schema（闭包包含引用定义，保留递归安全）与对应输出样例。INCREMENT 使用 increment.md 和 ModelDelta Schema。用户消息包含 goal、fragments、answers，修订另带 baseModel、feedback，增量另带 baseModel 及可选的 deferredQuestions。短 ID 由服务端分配，反馈内容以 target、text 表达，不带数据库 ID。估算基于同一份最终请求。项目上下文上限默认 131072 token，与部署限额取小值。默认预留澄清 4096、建模 24576 输出 token，与部署输出上限取小值。输入计数含消息边界和安全余量，使用匹配 tokenizer，未配置时按 UTF-8 字节数加 1024 保守估算并发出 ESTIMATE_APPROXIMATE。不得截断材料。
+依次拼接 prompts/common.md 与任务提示。CLARIFY 追加 clarify.md，GENERATE 追加 generate.md，REVISE 依次追加 generate.md 和 revise.md，附自包含 Schema（闭包包含引用定义，保留递归安全）与对应输出样例。INCREMENT 使用 increment.md 和 ModelDelta Schema。用户消息包含 goal、fragments、answers，修订另带 baseModel、feedback，增量另带 baseModel 及可选的 deferredQuestions。短 ID 由服务端分配，反馈内容以 target、text 表达，不带数据库 ID。估算基于同一份最终请求。默认上下文 131072 tokens，可通过后端部署配置调整。澄清最多 4096，建模和智能解析默认最多 32768，支持配置到 100000。剩余空间不足时先减少预留，详见 README。输入计数含消息边界和安全余量，使用匹配 tokenizer，未配置时按 UTF-8 字节数加 1024 保守估算并发出 ESTIMATE_APPROXIMATE。不得截断材料。
 
 只解析 choices[0].message.content；finish_reason=length 报 OUTPUT_TRUNCATED，其他非 stop 报 MODEL_INTERRUPTED，空内容 MODEL_EMPTY，非法 JSON 或额外字段 INVALID_SHAPE。HTTP 429、超时、其他上游失败分别为 MODEL_RATE_LIMITED、MODEL_TIMEOUT、MODEL_UPSTREAM。Questions 校验问题 ID 唯一、题数按需、每题最多五个选项、选项去重和引用白名单。模型校验按 §4。所有上游故障均结束本次任务，前端展示可操作原因。JSON 模式仍需业务和结构校验。
 

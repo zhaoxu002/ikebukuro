@@ -21,6 +21,7 @@ final class Harness {
     private final Function<JsonNode,JsonNode> provider;
     private final Consumer<ObjectNode> record;
     private final List<Finding> notices=new ArrayList<>();
+    private KnowledgeIndex knowledge;
     private int calls, repairs;
     private JsonNode questions, delta;
 
@@ -73,6 +74,7 @@ final class Harness {
         };
         ((ObjectNode)body.at("/messages/0")).set("content",system);
         ((ObjectNode)body.at("/messages/1")).put("content",data.toString());
+        Inputs.fitOutput(body,snapshot.at("/budget/contextLimit").asInt());
         long bytes=body.toString().getBytes(UTF_8).length;
         int reserved=body.required("max_tokens").asInt(), limit=snapshot.at("/budget/contextLimit").asInt();
         if (bytes+1024L+reserved>limit) {
@@ -179,7 +181,7 @@ final class Harness {
             }
             for (var change:reply.get("changes")) {
                 try {
-                    fields(change,"","section","quote","statement","category","replace");
+                    fields(change,"","section","quote","statement","category","replace","fact");
                     String section=required(change,"section",100), quote=required(change,"quote",1000);
                     String statement=required(change,"statement",1000), kind=required(change,"category",20);
                     var chapter=chapters.get(section);
@@ -189,20 +191,38 @@ final class Harness {
                     var rows=chapter.withArray("knowledgeHints");
                     String id=change.has("replace")?required(change,"replace",128):section+"#R"+pass+"_"+applied.size();
                     int index=-1;
-                    boolean duplicate=false;
-                    for (int i=0;i<rows.size();i++) {
-                        if (rows.get(i).path("statement").asText().equals(statement)) duplicate=true;
+                    for (int i=0;i<rows.size();i++)
                         if (rows.get(i).path("hintId").asText().equals(id)) index=i;
+                    if (change.has("replace") && index<0) throw invalid("/replace");
+                    var row=JSON.objectNode();
+                    if (change.has("fact")) {
+                        if (!(change.get("fact") instanceof ObjectNode fields)) throw invalid("/fact");
+                        var point=fields.deepCopy().put("type",kind).put("statement",statement).put("quote",quote);
+                        row=MarkdownKnowledge.validate(point);
+                        row.remove("quote");
+                        if (index>=0 && kind.equals(rows.get(index).path("type").asText())) {
+                            for (String key:List.of("condition","action","actor","modality","threshold","aliases"))
+                                if (rows.get(index).has(key) && !row.has(key)) throw invalid("/fact/"+key);
+                        }
+                    } else if (index>=0 && rows.get(index).has("type")) {
+                        // An old-style text edit must never silently discard or contradict qualifiers.
+                        throw invalid("/fact");
+                    } else if (snapshot.path("promptVersion").asText().equals("v2.7")) throw invalid("/fact");
+                    row.put("statement",statement).put("category",kind);
+                    boolean duplicate=false;
+                    for (var prior:rows) {
+                        ObjectNode comparable=prior.deepCopy();
+                        comparable.remove("hintId");
+                        if (row.equals(comparable)) duplicate=true;
                     }
                     if (duplicate) continue;
-                    if (change.has("replace") && index<0) throw invalid("/replace");
-                    var row=JSON.objectNode().put("hintId",id).put("statement",statement).put("category",kind);
+                    row.put("hintId",id);
                     if (index<0) rows.add(row); else rows.set(index,row);
                     hints.put(id,statement);
                     pending.add(section);
                     applied.add(((ObjectNode)change).deepCopy().put("hintId",id));
                 } catch (Problem bad) {
-                    notices.add(new Finding("WARNING","HINT_REJECTED","/changes","复核建议缺少有效原文或编号，未采纳"));
+                    notices.add(new Finding("WARNING","HINT_REJECTED","/changes","复核建议缺少有效原文、编号或结构化字段，未采纳"));
                 }
             }
         } catch (Problem bad) {
@@ -310,7 +330,7 @@ final class Harness {
             if (parts.length>=3 && existing.containsKey(Codec.address(model.at("/"+parts[1]+"/"+parts[2])))) continue;
             notes.add(f);
         }
-        Coverage.review(hints,snapshot.path("knowledgeAliases"),coverage,model,notes);
+        Coverage.review(hints,snapshot.path("knowledgeAliases"),coverage,model,notes,knowledge);
         return new Candidate(model,coverage,notes,proposal);
     }
 
@@ -321,7 +341,7 @@ final class Harness {
         model.remove("coverage");
         RuleIntake.prepare(model,model,MissingNode.getInstance(),refs,false,notes);
         notes.addAll(new Validation().check(model,context));
-        Coverage.review(hints,snapshot.path("knowledgeAliases"),coverage,model,notes);
+        Coverage.review(hints,snapshot.path("knowledgeAliases"),coverage,model,notes,knowledge);
         return new Candidate(model,coverage,notes,null);
     }
 
@@ -492,6 +512,8 @@ final class Harness {
 
     Preview generate() {
         inspect();
+        knowledge=KnowledgeIndex.build(input);
+        SourceUnits.warn(input,notices);
         Candidate best;
         if (input.has("baseModel")) {
             var result=call("INCREMENT","合并新增资料",input);

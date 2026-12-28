@@ -28,15 +28,15 @@ class Inputs {
 
     Inputs(JdbcTemplate db,Feedback feedback,Diffs diffs, @Value("${DEEPSEEK_MODEL:deepseek-flash}") String model,
            @Value("${DEEPSEEK_CONTEXT_LIMIT:131072}") int contextLimit,
-           @Value("${DEEPSEEK_OUTPUT_LIMIT:24576}") int outputLimit) throws IOException {
+           @Value("${DEEPSEEK_OUTPUT_LIMIT:32768}") int outputLimit) throws IOException {
         if (contextLimit<1 || outputLimit<1) throw new IllegalArgumentException("Invalid deployment token limits");
         this.db=db;
         this.feedback=feedback;
         this.diffs=diffs;
         this.prompt=new InputsPrompt();
         this.model=model;
-        this.contextLimit=Math.min(131072,contextLimit);
-        this.outputLimit=outputLimit;
+        this.contextLimit=contextLimit;
+        this.outputLimit=Math.min(100000,outputLimit);
     }
 
     ObjectNode snapshot(long oid,ObjectNode request,boolean submit) {
@@ -65,6 +65,7 @@ class Inputs {
         var selection=task.equals("INCREMENT") ? incrementalSelection(oid,ws,base.snapshot(),snap,warnings) : ws;
         files(oid,selection,refs,input.putArray("fragments"));
         Knowledge.prepare(input.get("fragments"),snap);
+        KnowledgeIndex.build(input);
         var answers=snap.putArray("answers");
         var sent=input.putArray("answers");
         if (!task.equals("CLARIFY")) {
@@ -77,7 +78,7 @@ class Inputs {
                 sent.addObject().put("id",key).setAll((ObjectNode)answers.get(i));
             }
         }
-        int reserved=Math.min(task.equals("CLARIFY")?4096:24576,outputLimit);
+        int reserved=task.equals("CLARIFY")?Math.min(4096,outputLimit):outputLimit;
         if (task.equals("INCREMENT")) input.set("baseModel",inherit(base,snap));
         if (task.equals("REVISE")) {
             long revisionBase=id(request.required("baseVersionId").asText());
@@ -134,17 +135,23 @@ class Inputs {
             }
             if (harness) {
                 var prompts=snap.putObject("harnessPrompts");
-                snap.put("promptVersion","v2.6");
+                snap.put("promptVersion","v2.7");
                 for (var phase:List.of("INSPECT","AUDIT","REPAIR","CORE_FIX")) {
                     var payload=prompt.payload(model,phase,reserved,input);
                     prompts.set(phase,payload.at("/messages/0/content"));
                     peak=Math.max(peak,budget(payload).path("inputTokens").asInt());
                 }
             }
-            estimate.put("inputTokens",peak).put("fits",peak+reserved<=contextLimit);
+            estimate.put("inputTokens",peak);
             warnings.addObject().put("severity","INFO").put("code",harness?"HARNESS":"STAGED").put("path","")
                 .put("message",harness?"自动复核会重复发送资料、回答、候选及问题，最多 15 次调用。显示单次基础预算，动态内容逐次检查，按实际调用计费，可停止后续调用。":"两次调用，显示较大一次的估算，尚未含骨架。第二次会再次发送资料和骨架，超限时停止，已调用部分可能计费。");
         }
+        int peak=estimate.path("inputTokens").asInt();
+        int adjusted=reserve(reserved,contextLimit,peak);
+        body.put("max_tokens",adjusted);
+        estimate.put("reservedOutput",adjusted).put("fits",(long)peak+adjusted<=contextLimit);
+        if (adjusted<reserved) warnings.addObject().put("severity","WARNING").put("code","OUTPUT_ADJUSTED")
+            .put("path","").put("message","根据剩余上下文调整单次输出上限为 "+adjusted+" tokens");
         ((ArrayNode)estimate.get("findings")).addAll(warnings);
         snap.set("budget",estimate);
         return snap;
@@ -222,10 +229,26 @@ class Inputs {
     }
 
     ObjectNode extractionRequest(String system,ObjectNode input) {
-        var payload=InputsPrompt.chat(model,system,Math.min(8192,outputLimit),input);
+        var payload=InputsPrompt.chat(model,system,outputLimit,input);
+        fitOutput(payload,contextLimit);
         if (!budget(payload).path("fits").asBoolean())
             throw fail(422,"CONTEXT_LIMIT","/content","超出智能解析上下文，请拆分文档或选择静态解析");
         return JsonNodeFactory.instance.objectNode().set("payload",payload);
+    }
+
+    // Keep a useful minimum. If even that doesn't fit, fail the existing admission check.
+    static int reserve(int requested,int context,int input) {
+        return Math.max(Math.min(requested,8192),Math.min(requested,context-input));
+    }
+
+    static void fitOutput(ObjectNode payload,int context) {
+        int input=payload.toString().getBytes(UTF_8).length+1024;
+        payload.put("max_tokens",reserve(payload.required("max_tokens").asInt(),context,input));
+    }
+
+    int extractionBytes(String system) {
+        var empty=InputsPrompt.chat(model,system,outputLimit,JsonNodeFactory.instance.objectNode());
+        return Math.min(24000,contextLimit-empty.toString().getBytes(UTF_8).length-1152-Math.min(8192,outputLimit));
     }
 
     ObjectNode budget(ObjectNode body) {
@@ -286,6 +309,10 @@ class Inputs {
                     .put("text",raw.substring(span.required("start").intValue(),span.required("end").intValue()));
                 if (kind.equals("SECTION")) {
                     section.set("titlePath",f.required("titlePath"));
+                    var lines=new LinkedHashSet<Integer>();
+                    for (var unit:f.path("units")) if (!Set.of("MATCHED","NO_FACT").contains(unit.path("state").asText()))
+                        lines.add(unit.at("/span/startLine").asInt()-span.path("startLine").asInt()+1);
+                    if (!lines.isEmpty()) lines.forEach(section.putArray("reviewLines")::add);
                     if (f.has("knowledge")) {
                         var hints=section.putArray("knowledgeHints");
                         for (var point:f.get("knowledge")) {

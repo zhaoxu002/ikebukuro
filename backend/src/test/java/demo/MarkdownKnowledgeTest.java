@@ -27,14 +27,17 @@ class MarkdownKnowledgeTest {
         response.putArray("choices").addObject().put("finish_reason","stop").putObject("message")
             .put("content","""
                 {"points":[
+                {"id":"M1","type":"ENTITY","subject":"管理交易履行","statement":"流程名称为管理交易履行","quote":"流程名称：管理交易履行"},
                 {"id":"M2","type":"ENTITY","subject":"签约订购","statement":"签约订购是核心环节","quote":"签约订购是客户购买旅程的核心环节"},
                 {"id":"M2","type":"RELATION","subject":"客户","predicate":"参与","object":"客户下单","statement":"下单角色与动作","quote":"客户、交易系统| 选配产品、询价、下单、续费退订"},
                 {"id":"M2","type":"RULE","subject":"云服务","condition":"按需产品","effect":"按小时事后计费","statement":"按需产品按小时计费","quote":"对按需产品，客户可以直接选择开通服务，采用事后（按小时）计费的方式，完成计费，支付。"}
                 ]}
                 """);
         var client = mock(DeepSeek.class);
+        var inputs=mock(Inputs.class);
+        when(inputs.extractionBytes(any())).thenReturn(24000);
         when(client.call(any())).thenReturn(response);
-        new MarkdownKnowledge(mock(Inputs.class),client).enrich(raw,parsed);
+        new MarkdownKnowledge(inputs,client).enrich(raw,parsed);
         verify(client).call(any());
         var points = parsed.at("/fragments/1/knowledge");
         assertThat(points).hasSize(9);

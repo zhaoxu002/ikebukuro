@@ -23,7 +23,7 @@ class DeepSeek {
     DeepSeek(@Value("${DEEPSEEK_API_KEY:}") String apiKey,
              @Value("${DEEPSEEK_BASE_URL:https://api.deepseek.com}") String base,
              @Value("${DEEPSEEK_CONNECT_SECONDS:10}") int connect,
-             @Value("${DEEPSEEK_TIMEOUT_SECONDS:180}") int timeout) {
+             @Value("${DEEPSEEK_TIMEOUT_SECONDS:600}") int timeout) {
         this.key=apiKey.strip();
         this.timeout=timeout;
         URI uri;

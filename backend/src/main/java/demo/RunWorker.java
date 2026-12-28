@@ -163,7 +163,9 @@ class RunWorker {
                 stage="validation";
                 var warnings=new Validation().check(content,context);
                 warnings.addAll(notes);
-                Coverage.review(hints,job.snapshot().path("knowledgeAliases"),coverage,content,warnings);
+                var material=(ObjectNode)parseJson(job.snapshot().at("/payload/messages/1/content").asText());
+                SourceUnits.warn(material,warnings);
+                Coverage.review(hints,job.snapshot().path("knowledgeAliases"),coverage,content,warnings,KnowledgeIndex.build(material));
                 stage="projection";
                 var model=Codec.roundTrip(content,warnings,job.snapshot().required("namespace").asText());
                 if ((increment || job.task().equals("REVISE")) && diffs.unchanged(job.oid(),
@@ -219,6 +221,7 @@ class RunWorker {
         input.set("skeleton",core);
         ((ObjectNode)body.at("/messages/0")).set("content",snapshot.required("rulePrompt"));
         ((ObjectNode)body.at("/messages/1")).put("content",input.toString());
+        Inputs.fitOutput(body,snapshot.at("/budget/contextLimit").asInt());
         long bytes=body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
         if (bytes+1024+body.required("max_tokens").asInt()>snapshot.at("/budget/contextLimit").asInt())
             throw fail(422,"CONTEXT_LIMIT","/skeleton","加入骨架后超出上下文，未发送第二次请求。请缩小资料范围。");

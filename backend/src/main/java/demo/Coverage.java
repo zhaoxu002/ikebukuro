@@ -54,6 +54,10 @@ final class Coverage {
     }
 
     static void review(JsonNode hints,JsonNode aliases,JsonNode coverage,JsonNode model,List<Finding> findings) {
+        review(hints,aliases,coverage,model,findings,new KnowledgeIndex());
+    }
+
+    static void review(JsonNode hints,JsonNode aliases,JsonNode coverage,JsonNode model,List<Finding> findings,KnowledgeIndex index) {
         var addresses=Rules.entries(model);
         hints.fields().forEachRemaining(e->{
             String id=e.getKey(), canonical=aliases.path(id).asText(id);
@@ -78,6 +82,16 @@ final class Coverage {
             }
             if (!failures.isEmpty()) status="INVALID";
             else if (!id.equals(canonical) && status.equals("LINKED")) status="MERGED";
+            if (index.conflict(canonical)!=null) {
+                status="CONFLICT";
+                reason=index.conflict(canonical);
+            } else if (status.equals("LINKED") || status.equals("MERGED")) {
+                String gap=index.gap(canonical,verified,addresses,section);
+                if (gap!=null) {
+                    status="PARTIAL";
+                    reason=gap;
+                }
+            }
             String severity=switch(status) {
                 case "LINKED","MERGED","EVIDENCE_ONLY","OUT_OF_SCOPE" -> "INFO";
                 case "INVALID" -> "ERROR";
