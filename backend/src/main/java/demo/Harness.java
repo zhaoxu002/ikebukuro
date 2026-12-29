@@ -245,6 +245,8 @@ final class Harness {
     private ObjectNode skeleton() {
         var response=call("CORE","生成骨架",input);
         if (!(response instanceof ObjectNode core)) throw invalid("/skeleton");
+        int encoded=CoreRepair.encodeUnicodeKeys(core);
+        if (encoded>0) event("已转换 "+encoded+" 个非 ASCII 标识并同步概念引用",null);
         int stalled=0;
         while (true) {
             var errors=Validation.coreErrors(core,refs);
@@ -297,10 +299,11 @@ final class Harness {
         String prior="";
         while (true) {
             var result=call("RULES","生成规则",data);
+            ObjectNode draft;
+            Candidate candidate;
             try {
-                var draft=RunWorker.combine(core,result);
-                validate(draft);
-                return draft;
+                draft=RunWorker.combine(core,result);
+                candidate=validate(draft);
             } catch (Validation.Invalid | Problem bad) {
                 String path=bad instanceof Validation.Invalid v?v.path:((Problem)bad).finding.path();
                 String issue=path+" "+bad.getMessage();
@@ -310,8 +313,45 @@ final class Harness {
                 event("规则校验未通过，重试 · "+issue,null);
                 data.set("previous",result);
                 data.put("correction","仅修正以下错误，返回本阶段完整结果："+issue);
+                continue;
             }
+            return correctRejectedRules(data,core,draft,candidate);
         }
+    }
+
+    // Intake quarantines invalid rows instead of throwing. Give them one bounded
+    // correction before audit, without losing valid rules or shrinking coverage.
+    private ObjectNode correctRejectedRules(ObjectNode data,ObjectNode core,ObjectNode draft,Candidate before) {
+        var errors=JSON.arrayNode();
+        for (var f:before.findings) if (f.review()!=null)
+            errors.addObject().put("path",f.path()).put("message",f.message());
+        if (errors.isEmpty() || repairs>=MAX_REPAIRS || calls+2>MAX_CALLS) return draft;
+        var retry=data.deepCopy();
+        retry.set("errors",errors);
+        retry.set("previous",draft.deepCopy().retain("constraints","policies","coverage"));
+        retry.put("correction","逐项修正 errors，保留所有有效规则，禁止删行。同步更新 coverage，返回完整规则阶段结果。");
+        repairs++;
+        try {
+            var fixed=RunWorker.combine(core,call("RULES","纠正规则字段",retry));
+            var after=validate(fixed);
+            var entries=Rules.entries(after.model);
+            boolean retained=Rules.GROUPS.stream().allMatch(group->{
+                if (fixed.path(group).size()!=draft.path(group).size()) return false;
+                for (var row:before.model.path(group))
+                    if (!row.equals(entries.get(Codec.address(row)))) return false;
+                return true;
+            });
+            if (retained && improved(before,after)) {
+                event("规则纠正通过，已保留有效规则",null);
+                return fixed;
+            }
+        } catch (Problem bad) {
+            if (!bad.finding.code().equals("INVALID_SHAPE")) throw bad;
+        } catch (Validation.Invalid bad) {
+            log.warn("LLM run={} rejected rule correction code={}",runId,bad.code);
+        }
+        event("规则纠正未通过，保留原候选",null);
+        return draft;
     }
 
     record Candidate(ObjectNode model,ObjectNode coverage,List<Finding> findings,ObjectNode delta) {}
@@ -359,21 +399,49 @@ final class Harness {
         return data;
     }
 
-    private void audit(Candidate candidate) {
-        var reply=call("AUDIT","独立语义复核",payload(candidate));
-        fields(reply,"","issues");
-        if (!reply.path("issues").isArray()) throw invalid("/issues");
+    private JsonNode audit(Candidate candidate,JsonNode previousIssues) {
+        var data=payload(candidate);
+        if (previousIssues!=null) data.set("previousIssues",previousIssues);
         var addresses=Rules.entries(candidate.delta==null?candidate.model:candidate.delta.path("add"));
         if (candidate.delta!=null) addresses.putAll(Rules.entries(input.path("baseModel")));
+        addresses.keySet().forEach(data.putArray("elementTargets")::add);
+        refs.fieldNames().forEachRemaining(data.putArray("sourceIds")::add);
+        var reply=call("AUDIT","独立语义复核",data);
+        try {
+            acceptAudit(candidate,reply,addresses.keySet());
+        } catch (Problem bad) {
+            if (!bad.finding.code().equals("INVALID_SHAPE") || calls>=MAX_CALLS) throw bad;
+            String path=bad.finding.path();
+            event("复核格式错误，重新核对一次 · "+path,null);
+            data.set("previousAudit",reply);
+            data.put("correction","上次响应字段不合规："+path+"。找不到目标元素时，target 和 source 均填该问题对应的 sourceIds 原文章节编号。完整返回 issues。");
+            reply=call("AUDIT","纠正复核格式",data);
+            acceptAudit(candidate,reply,addresses.keySet());
+        }
+        return reply.get("issues");
+    }
+
+    private void acceptAudit(Candidate candidate,JsonNode reply,Set<String> addresses) {
+        fields(reply,"","issues");
+        if (!reply.path("issues").isArray()) throw invalid("/issues");
+        // A malformed tail must not leave partial findings in the next attempt.
+        var pending=new ArrayList<Finding>();
         for (var issue:reply.get("issues")) {
-            fields(issue,"","target","source","problem","human");
+            String path="/issues/"+pending.size();
+            fields(issue,path,"target","source","problem","human");
             String target=required(issue,"target",256), source=required(issue,"source",100);
-            if (!(addresses.containsKey(target)||hints.has(target)||refs.has(target))
-                || !refs.has(source)||!issue.path("human").isBoolean()) throw invalid("/issues");
+            if (!(addresses.contains(target)||hints.has(target)||refs.has(target))) {
+                if (!addresses.contains("K/"+target)) throw invalid(path+"/target");
+                target="K/"+target;
+                ((ObjectNode)issue).put("target",target);
+            }
+            if (!refs.has(source)) throw invalid(path+"/source");
+            if (!issue.path("human").isBoolean()) throw invalid(path+"/human");
             boolean human=issue.get("human").asBoolean();
-            candidate.findings.add(new Finding("WARNING",human?"NEEDS_CLARIFICATION":"SEMANTIC_GAP",
+            pending.add(new Finding("WARNING",human?"NEEDS_CLARIFICATION":"SEMANTIC_GAP",
                 "/audit/"+target,source+" · "+required(issue,"problem",1000)));
         }
+        candidate.findings.addAll(pending);
         log.info("LLM run={} call={} auditIssues={} unresolved={} human={}",runId,calls,
             reply.get("issues").size(),problems(candidate).size(),candidate.findings.stream().filter(Harness::manual).count());
         event("语义复核发现 "+reply.get("issues").size()+" 项",reply.get("issues"));
@@ -421,25 +489,9 @@ final class Harness {
         return true;
     }
 
-    private ObjectNode repairInput(Candidate c) {
-        var data=payload(c);
-        var problems=data.putArray("problems");
-        for (var f:problems(c).values()) {
-            if (manual(f)) continue;
-            var row=problems.addObject().put("target",target(c,f)).put("code",f.code()).put("message",f.message());
-            if (f.review()!=null) row.set("rejectedRule",f.review().original());
-        }
-        return data;
-    }
+    private record RepairScope(Set<String> allowed,Set<String> removable) {}
 
-    private Candidate patch(Candidate base,JsonNode patch) {
-        fields(patch,"","upsert","remove","coverage");
-        var upsert=patch.path("upsert");
-        fields(upsert,"/upsert",Validation.GROUPS.toArray(String[]::new));
-        if (!patch.path("remove").isArray() || !patch.path("coverage").isObject()) throw invalid("/patch");
-        var proposal=base.delta==null?null:base.delta.deepCopy();
-        var draft=proposal==null?base.model.deepCopy():(ObjectNode)proposal.required("add");
-        for (String group:Validation.GROUPS) draft.withArray(group);
+    private static RepairScope repairScope(Candidate base) {
         var allowed=new HashSet<String>();
         var removable=new HashSet<String>();
         for (var f:problems(base).values()) if (!manual(f)) {
@@ -457,6 +509,33 @@ final class Harness {
             allowed.remove(target(base,f));
             removable.remove(target(base,f));
         }
+        return new RepairScope(allowed,removable);
+    }
+
+    private ObjectNode repairInput(Candidate c) {
+        var data=payload(c);
+        repairScope(c).allowed().stream().filter(hints::has).sorted()
+            .forEach(data.putArray("allowedCoverageIds")::add);
+        var problems=data.putArray("problems");
+        for (var f:problems(c).values()) {
+            if (manual(f)) continue;
+            var row=problems.addObject().put("target",target(c,f)).put("code",f.code()).put("message",f.message());
+            if (f.review()!=null) row.set("rejectedRule",f.review().original());
+        }
+        return data;
+    }
+
+    private Candidate patch(Candidate base,JsonNode patch) {
+        fields(patch,"","upsert","remove","coverage");
+        var upsert=patch.path("upsert");
+        fields(upsert,"/upsert",Validation.GROUPS.toArray(String[]::new));
+        if (!patch.path("remove").isArray() || !patch.path("coverage").isObject()) throw invalid("/patch");
+        var proposal=base.delta==null?null:base.delta.deepCopy();
+        var draft=proposal==null?base.model.deepCopy():(ObjectNode)proposal.required("add");
+        for (String group:Validation.GROUPS) draft.withArray(group);
+        var scope=repairScope(base);
+        var allowed=scope.allowed();
+        var removable=scope.removable();
         var touched=new HashSet<String>();
         var existing=Rules.entries(draft);
         for (var item:patch.get("remove")) {
@@ -543,7 +622,7 @@ final class Harness {
         String reason;
         int stalled=0;
         try {
-            audit(best);
+            var previousIssues=audit(best,null);
             String feedback="";
             while (true) {
                 var issues=problems(best);
@@ -567,11 +646,12 @@ final class Harness {
                     event(feedback,changes);
                     continue;
                 }
-                audit(trial);
+                var trialIssues=audit(trial,previousIssues);
                 boolean accepted=improved(best,trial);
                 log.info("LLM run={} repair={} issuesBefore={} issuesAfter={} accepted={}",
                     runId,repairs,problems(best).size(),problems(trial).size(),accepted);
                 if (accepted) {
+                    previousIssues=trialIssues;
                     best=trial;
                     stalled=0;
                     feedback="";

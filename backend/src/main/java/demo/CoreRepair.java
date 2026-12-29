@@ -10,6 +10,36 @@ import static demo.Store.*;
 final class CoreRepair {
     private static final JsonNodeFactory JSON=JsonNodeFactory.instance;
 
+    // Fresh skeletons only. Preserve labels and never turn a dangling reference
+    // into a valid edge by accidentally allocating its identifier.
+    static int encodeUnicodeKeys(ObjectNode core) {
+        var occupied=new HashSet<String>();
+        var concepts=new HashMap<String,String>();
+        var refs=List.of("owner","source","target","child","parent");
+        for (String group:Validation.GROUPS.subList(0,4)) for (var row:core.path(group)) {
+            occupied.add(row.path("key").asText());
+            for (String field:refs) occupied.add(row.path(field).asText());
+        }
+        int count=0;
+        for (String group:Validation.GROUPS.subList(0,3)) for (var row:core.path(group)) {
+            String key=row.path("key").asText();
+            if (!key.matches("[\\p{L}][\\p{L}\\p{N}_]*") || key.chars().allMatch(c->c<128)) continue;
+            var encoded=new StringBuilder("U");
+            key.codePoints().forEach(c->encoded.append('_').append(Integer.toHexString(c)));
+            String replacement=encoded.toString();
+            if (occupied.contains(replacement)) continue;
+            ((ObjectNode)row).put("key",replacement);
+            if (group.equals("concepts")) concepts.put(key,replacement);
+            count++;
+        }
+        for (String group:Validation.GROUPS.subList(1,4)) for (var row:core.path(group))
+            for (String field:refs) {
+                String replacement=concepts.get(row.path(field).asText());
+                if (replacement!=null) ((ObjectNode)row).put(field,replacement);
+            }
+        return count;
+    }
+
     static ArrayNode describe(JsonNode core,List<Validation.Invalid> errors) {
         var result=JSON.arrayNode();
         for (var error:errors) {

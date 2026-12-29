@@ -59,6 +59,7 @@ class HarnessTest {
     @Test void acceptsOnlyVerifiedImprovements() {
         var result=run(INSPECT,CORE,RULES,CLEAN,FIX,CLEAN);
         assertEquals("Approve",result.model().at("/policies/0/key").asText());
+        assertEquals(parseJson("[\"S1#0\"]"),inputs.get(4).path("allowedCoverageIds"));
         assertEquals(72,usage.path("total_tokens").asInt());
         assertEquals("S1#0",inputs.get(4).at("/problems/0/target").asText());
         assertTrue(trace.getLast().path("message").asText().contains("校验通过"));
@@ -96,8 +97,39 @@ class HarnessTest {
         assertTrue(result.findings().stream().anyMatch(f->f.code().equals("HINT_REJECTED")));
     }
 
+    @Test void malformedAuditRetriesAtomicallyThenRepairsRejectedPolicy() {
+        var rules="""
+            {"constraints":[],"policies":[{"key":"Approve","scope":"Order","modality":"MUST",
+            "requirement":"审批","exceptions":[],"evidenceIds":["S1"]}],"coverage":{"S1#0":"?遗漏审批"}}
+            """;
+        var malformed="""
+            {"issues":[{"source":"S1","target":"K/Order","problem":"未确认","human":true},
+                       {"source":"S1#0","target":"K/Order","problem":"审批","human":false}]}
+            """;
+        var result=run(INSPECT,CORE,rules,RULES,malformed,CLEAN,FIX,CLEAN);
+        assertEquals("S1",inputs.get(4).at("/sourceIds/0").asText());
+        assertTrue(inputs.get(5).path("correction").asText().contains("/issues/1/source"));
+        assertTrue(inputs.get(6).path("problems").toString().contains("rejectedRule"));
+        assertTrue(result.model().at("/policies/0/when").isArray());
+        assertFalse(result.findings().stream().anyMatch(f->f.code().equals("NEEDS_CLARIFICATION")));
+    }
+
+    @Test void correctsMalformedKeysBeforeAuditAndAcceptsExactBareTarget() {
+        var rules="""
+            {"constraints":[],"policies":[{"key":"Approve","scope":"Order","modality":"MUST",
+            "requirement":"审批","when":[],"exceptions":[],"evidenceIds":["S1"]}],"coverage":{"S1#0":"K/Approve"}}
+            """;
+        var audit="""
+            {"issues":[{"source":"S1","target":"Approve","problem":"审批人是谁？","human":true}]}
+            """;
+        var result=run(INSPECT,CORE,rules.replace("Approve","P/Approve"),rules,audit);
+        assertEquals("/policies/0/key",inputs.get(3).at("/errors/0/path").asText());
+        assertEquals("Approve",result.model().at("/policies/0/key").asText());
+        assertTrue(result.findings().stream().anyMatch(f->f.path().equals("/audit/K/Approve")));
+    }
+
     @Test void rejectsUnreviewedTrialAndRetainsValidCandidate() {
-        var result=run(INSPECT,CORE,RULES,CLEAN,FIX,"{}");
+        var result=run(INSPECT,CORE,RULES,CLEAN,FIX,"{}","{}");
         assertTrue(result.model().get("policies").isEmpty());
         assertTrue(result.findings().stream().anyMatch(f->f.code().equals("REVIEW_INCOMPLETE")));
     }
@@ -117,8 +149,26 @@ class HarnessTest {
         }
         var result=run(replies.toArray(String[]::new));
         assertTrue(trace.getLast().path("message").asText().contains("五轮"));
+        assertFalse(inputs.get(3).has("previousIssues"));
+        assertEquals(6,inputs.get(5).path("previousIssues").size());
+        assertEquals(5,inputs.get(7).path("previousIssues").size());
         assertEquals("补充 4",result.model().at("/concepts/0/description").asText());
         assertEquals(1,result.findings().stream().filter(f->f.code().equals("SEMANTIC_GAP")).count());
+    }
+
+    @Test void convertsUnicodeIdsTogetherWithoutChangingLabelsOrCapturingUnknownReferences() {
+        var core=(ObjectNode)parseJson("""
+            {"concepts":[{"key":"单","label":"单"},{"key":"客户"},{"key":"U_5ba2_6237"}],
+             "relations":[{"key":"属于","source":"单","target":"客户"}],
+             "dataProperties":[{"owner":"单","key":"编号"}],
+             "inheritances":[{"child":"单","parent":"客户"}]}
+            """);
+        assertEquals(3,CoreRepair.encodeUnicodeKeys(core));
+        assertEquals("单",core.at("/concepts/0/label").asText());
+        assertEquals("客户",core.at("/concepts/1/key").asText());
+        for (var path:List.of("/concepts/0/key","/relations/0/source","/dataProperties/0/owner","/inheritances/0/child"))
+            assertEquals("U_5355",core.at(path).asText());
+        assertEquals(0,CoreRepair.encodeUnicodeKeys(core));
     }
 
     @Test void repairsInvalidSkeletonBeforeSendingItToRuleStage() {
