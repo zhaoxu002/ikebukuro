@@ -60,6 +60,8 @@ class HarnessTest {
         var result=run(INSPECT,CORE,RULES,CLEAN,FIX,CLEAN);
         assertEquals("Approve",result.model().at("/policies/0/key").asText());
         assertEquals(parseJson("[\"S1#0\"]"),inputs.get(4).path("allowedCoverageIds"));
+        assertEquals(parseJson("[]"),inputs.get(4).path("removableAddresses"));
+        assertEquals(parseJson("[]"),inputs.get(4).path("editableAddresses"));
         assertEquals(72,usage.path("total_tokens").asInt());
         assertEquals("S1#0",inputs.get(4).at("/problems/0/target").asText());
         assertTrue(trace.getLast().path("message").asText().contains("校验通过"));
@@ -128,6 +130,72 @@ class HarnessTest {
         assertTrue(result.findings().stream().anyMatch(f->f.path().equals("/audit/K/Approve")));
     }
 
+    @Test void correctsDynamicConditionWithoutRewritingOtherPolicies() {
+        var rules="""
+            {"constraints":[],"coverage":{"S1#0":"K/Approve"},"policies":[
+             {"key":"Approve","scope":"Order","modality":"MUST","requirement":"审批",
+              "when":[],"exceptions":[],"evidenceIds":["S1"]},
+             {"key":"Repeat","scope":"Order","modality":"MUST","requirement":"保留记录",
+              "when":[{"property":"unknown","op":"EQ","value":"上一次记录"}],"exceptions":[],"evidenceIds":["S1"]}]}
+            """;
+        var retry=(ObjectNode)parseJson(rules);
+        ((ObjectNode)retry.at("/policies/0")).put("requirement","意外修改");
+        var policy=(ObjectNode)retry.at("/policies/1");
+        policy.remove("when");
+        policy.put("conditionText","再次提交时");
+        var result=run(INSPECT,CORE,rules,retry.toString(),CLEAN);
+        assertEquals("审批",result.model().at("/policies/0/requirement").asText());
+        assertEquals("再次提交时",result.model().at("/policies/1/conditionText").asText());
+    }
+
+    @Test void exposesOnlyOutgoingDirectionForCounting() {
+        var core=(ObjectNode)parseJson(CORE);
+        core.withArray("concepts").add(parseJson("""
+            {"key":"Line","label":"明细","evidenceIds":["S1"]}
+            """));
+        core.withArray("relations").add(parseJson("""
+            {"key":"belongs","source":"Line","target":"Order","label":"属于","evidenceIds":["S1"]}
+            """));
+        run(INSPECT,core.toString(),RULES,CLEAN,FIX,CLEAN);
+        assertEquals(1,inputs.get(2).path("outgoingCounts").size());
+        assertEquals("Line",inputs.get(2).at("/outgoingCounts/0/scope").asText());
+        assertEquals("belongs",inputs.get(2).at("/outgoingCounts/0/property").asText());
+        assertEquals("S1#0",inputs.get(2).at("/allowedCoverageIds/0").asText());
+    }
+
+    @Test void keepsUnrelatedRowAndRechecksTheAllowedPartOfMixedRepair() {
+        var mixed=(ObjectNode)parseJson(FIX);
+        ((ObjectNode)mixed.get("upsert")).putArray("concepts").add(parseJson("""
+            {"key":"Order","label":"越界修改","evidenceIds":["S1"]}
+            """));
+        var result=run(INSPECT,CORE,RULES,CLEAN,mixed.toString(),CLEAN);
+        assertEquals("订单",inputs.get(5).at("/candidate/concepts/0/label").asText());
+        assertEquals("订单",result.model().at("/concepts/0/label").asText());
+        assertEquals("Approve",result.model().at("/policies/0/key").asText());
+        assertTrue(trace.stream().anyMatch(e->e.path("message").asText().contains("范围外")));
+    }
+
+    @Test void repairsReversedCountWithoutAcceptingUnrelatedChanges() {
+        var core=(ObjectNode)parseJson(CORE);
+        core.withArray("concepts").add(parseJson("""
+            {"key":"Line","label":"明细","evidenceIds":["S1"]}
+            """));
+        core.withArray("relations").add(parseJson("""
+            {"key":"belongs","source":"Line","target":"Order","label":"属于","evidenceIds":["S1"]}
+            """)).add(parseJson("""
+            {"key":"contains","source":"Order","target":"Line","label":"包含","evidenceIds":["S1"]}
+            """));
+        var rules="""
+            {"constraints":[{"key":"OneOrder","kind":"COUNT","scope":"Line","property":"contains",
+              "min":1,"max":1,"when":[],"evidenceIds":["S1"]}],"coverage":{"S1#0":"K/Approve"},
+             "policies":[{"key":"Approve","scope":"Order","modality":"MUST","requirement":"审批",
+              "when":[],"exceptions":[],"evidenceIds":["S1"]}]}
+            """;
+        var result=run(INSPECT,core.toString(),rules,rules.replace("contains","belongs").replace("审批","修改"),CLEAN);
+        assertEquals("belongs",result.model().at("/constraints/0/property").asText());
+        assertEquals("审批",result.model().at("/policies/0/requirement").asText());
+    }
+
     @Test void rejectsUnreviewedTrialAndRetainsValidCandidate() {
         var result=run(INSPECT,CORE,RULES,CLEAN,FIX,"{}","{}");
         assertTrue(result.model().get("policies").isEmpty());
@@ -149,6 +217,8 @@ class HarnessTest {
         }
         var result=run(replies.toArray(String[]::new));
         assertTrue(trace.getLast().path("message").asText().contains("五轮"));
+        assertEquals(parseJson("[\"K/Order\"]"),inputs.get(4).path("editableAddresses"));
+        assertEquals(parseJson("[\"K/Order\"]"),inputs.get(4).path("removableAddresses"));
         assertFalse(inputs.get(3).has("previousIssues"));
         assertEquals(6,inputs.get(5).path("previousIssues").size());
         assertEquals(5,inputs.get(7).path("previousIssues").size());

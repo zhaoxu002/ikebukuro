@@ -329,21 +329,32 @@ final class Harness {
         var retry=data.deepCopy();
         retry.set("errors",errors);
         retry.set("previous",draft.deepCopy().retain("constraints","policies","coverage"));
-        retry.put("correction","逐项修正 errors，保留所有有效规则，禁止删行。同步更新 coverage，返回完整规则阶段结果。");
+        retry.put("correction","逐项修正 errors，保留所有有效规则，禁止删行。政策 when 无效时，按原文改为 conditionText，删除 when，保留 key、证据和原义。COUNT 方向有误只能换用同一 scope 上语义匹配的出向关系，禁止交换计数主体。同步更新 coverage，返回完整规则阶段结果。");
         repairs++;
         try {
             var fixed=RunWorker.combine(core,call("RULES","纠正规则字段",retry));
-            var after=validate(fixed);
-            var entries=Rules.entries(after.model);
-            boolean retained=Rules.GROUPS.stream().allMatch(group->{
-                if (fixed.path(group).size()!=draft.path(group).size()) return false;
-                for (var row:before.model.path(group))
-                    if (!row.equals(entries.get(Codec.address(row)))) return false;
-                return true;
-            });
-            if (retained && improved(before,after)) {
-                event("规则纠正通过，已保留有效规则",null);
-                return fixed;
+            // Prefer the complete correction when it preserves every valid row.
+            // Otherwise retry only narrowly scoped substitutions on rejected rows.
+            try {
+                var after=validate(fixed);
+                var entries=Rules.entries(after.model);
+                boolean retained=Rules.GROUPS.stream().allMatch(group->{
+                    if (fixed.path(group).size()!=draft.path(group).size()) return false;
+                    for (var row:before.model.path(group))
+                        if (!row.equals(entries.get(Codec.address(row)))) return false;
+                    return true;
+                });
+                if (retained && improved(before,after)) {
+                    event("规则纠正通过，已保留有效规则",null);
+                    return fixed;
+                }
+            } catch (Validation.Invalid invalid) {
+                log.warn("LLM run={} full rule correction invalid code={}",runId,invalid.code);
+            }
+            var partial=correctRejectedFields(draft,before,fixed);
+            if (partial!=null && improved(before,validate(partial))) {
+                event("已局部纠正规则条件或计数属性，其他字段保持不变",null);
+                return partial;
             }
         } catch (Problem bad) {
             if (!bad.finding.code().equals("INVALID_SHAPE")) throw bad;
@@ -352,6 +363,34 @@ final class Harness {
         }
         event("规则纠正未通过，保留原候选",null);
         return draft;
+    }
+
+    private static ObjectNode correctRejectedFields(ObjectNode draft,Candidate before,ObjectNode fixed) {
+        var patched=draft.deepCopy();
+        boolean changed=false;
+        for (var finding:before.findings) {
+            if (finding.review()==null) continue;
+            var original=finding.review().original();
+            if (!original.path("key").isTextual()) continue;
+            boolean policy=finding.path().matches("/policies/[0-9]+/when(/.*)?") && !original.has("conditionText");
+            boolean count=finding.path().matches("/constraints/[0-9]+/property") && "COUNT".equals(original.path("kind").asText());
+            if (!policy && !count) continue;
+            String group=policy?"policies":"constraints";
+            var matches=new ArrayList<JsonNode>();
+            for (var row:fixed.path(group))
+                if (original.get("key").equals(row.get("key"))) matches.add(row);
+            if (matches.size()!=1) continue;
+            var row=matches.getFirst();
+            if (policy && (row.has("when") || !row.path("conditionText").isTextual())) continue;
+            if (count && !row.path("property").isTextual()) continue;
+            var oldFields=((ObjectNode)original.deepCopy()).without(policy?"when":"property");
+            var newFields=((ObjectNode)row.deepCopy()).without(policy?"conditionText":"property");
+            if (!oldFields.equals(newFields)) continue;
+            int index=Integer.parseInt(finding.path().split("/")[2]);
+            patched.withArray(group).set(index,row.deepCopy());
+            changed=true;
+        }
+        return changed?patched:null;
     }
 
     record Candidate(ObjectNode model,ObjectNode coverage,List<Finding> findings,ObjectNode delta) {}
@@ -514,7 +553,13 @@ final class Harness {
 
     private ObjectNode repairInput(Candidate c) {
         var data=payload(c);
-        repairScope(c).allowed().stream().filter(hints::has).sorted()
+        var scope=repairScope(c);
+        var existing=Rules.entries(data.path("candidate"));
+        scope.allowed().stream().filter(existing::containsKey).sorted()
+            .forEach(data.putArray("editableAddresses")::add);
+        scope.removable().stream().filter(existing::containsKey).sorted()
+            .forEach(data.putArray("removableAddresses")::add);
+        scope.allowed().stream().filter(hints::has).sorted()
             .forEach(data.putArray("allowedCoverageIds")::add);
         var problems=data.putArray("problems");
         for (var f:problems(c).values()) {
@@ -538,6 +583,7 @@ final class Harness {
         var removable=scope.removable();
         var touched=new HashSet<String>();
         var existing=Rules.entries(draft);
+        var skipped=JSON.arrayNode();
         for (var item:patch.get("remove")) {
             String addr=item.asText();
             if (!removable.contains(addr)||!existing.containsKey(addr)||!touched.add(addr)) throw invalid("/remove");
@@ -561,7 +607,10 @@ final class Harness {
                 if (!supported) throw invalid("/upsert/evidenceIds");
                 if (!existing.containsKey(addr)) rows.add(row);
                 else {
-                    if (!allowed.contains(addr)) throw invalid("/upsert");
+                    if (!allowed.contains(addr)) {
+                        skipped.add(addr);
+                        continue;
+                    }
                     int i=0;
                     while (i<rows.size() && !Codec.address(rows.get(i)).equals(addr)) i++;
                     if (i==rows.size()) throw invalid("/upsert");
@@ -571,6 +620,11 @@ final class Harness {
                     rows.set(i,row);
                 }
             }
+        }
+        if (!skipped.isEmpty()) {
+            event("保留 "+skipped.size()+" 个修复范围外的原始元素",skipped);
+            if (touched.size()==skipped.size() && patch.get("coverage").isEmpty()) throw invalid("/upsert");
+            skipped.forEach(id->touched.remove(id.asText()));
         }
         var coverage=base.coverage.deepCopy();
         patch.get("coverage").fields().forEachRemaining(e->{
@@ -608,6 +662,11 @@ final class Harness {
             var core=skeleton();
             var data=input.deepCopy();
             data.set("skeleton",core);
+            hints.fieldNames().forEachRemaining(data.putArray("allowedCoverageIds")::add);
+            var directions=data.putArray("outgoingCounts");
+            for (var relation:core.path("relations"))
+                directions.addObject().put("scope",relation.get("source").asText())
+                    .put("property",relation.get("key").asText());
             best=validate(initialRules(data,core));
         }
         var baseline=JSON.objectNode();

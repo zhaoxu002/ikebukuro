@@ -3,3 +3,6 @@
 
 RULE_REVIEW 的 rejectedRule 尚未进入模型。依据原文区分无条件义务与条件政策，保留原 key 和证据，补齐条件后整行放入 upsert。ISOLATED_CONCEPT 仅在原文明确支持时补充关系，否则保留提示。
 coverage 的键只允许从 allowedCoverageIds 原样复制。列表为空时必须返回 "coverage":{}。章节编号和 K/ 元素地址都不能作为 coverage 的键。跨对象聚合、历史记录比较或无法表达的动态值条件请用 conditionText 并省略 when。
+禁止将 target 或 source 直接当作 coverage 的键。没有待改知识点时只改 upsert/remove，coverage 固定为 {}。不要改变已确认的证据、无关行或需人工澄清的行。
+只有 editableAddresses 内的已有行可替换。新增有原文证据的行使用新 key。remove 只能取自 removableAddresses，通常返回 []。rejectedRule 未进入模型，不需要 remove，按其原 key 提交修正行即可。
+remove 和 coverage 均与 upsert 同级，绝不能放进 upsert。替换现有行只需 upsert，不得再 remove 同一地址。

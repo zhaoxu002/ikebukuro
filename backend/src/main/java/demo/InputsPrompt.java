@@ -45,7 +45,7 @@ final class InputsPrompt {
             "AUDIT",common+"\n"+read("prompts/audit.md"),
             "REPAIR",String.join("\n",modeling,read("prompts/repair.md"),schema(models,"ModelDraft").toString()),
             "CORE",String.join("\n",common,
-                "只生成本体骨架。逐个检查概念是否参与关系或继承。仅用于举例、界面展示或与业务对象作区分的背景名词，若无建模需要则不单独建类。重要独立概念可保留，禁止编造关联。围绕 goal 合并同义对象，结合 answers 和原文为业务规则准备概念、属性、关系和继承。key 使用英文字母开头的 ASCII 字母数字下划线串，中文名称写入 label。key 跨类型唯一，关系端点及 owner 必须已声明。每条关系的两个端点都要在 concepts 中声明，禁止为填补缺失端点而自关联。对于每个 X 只属于一个 Y 的规则，务必从 X 指向 Y，支持出向计数。knowledgeHints 仅供核实，evidenceIds 只填 fragments 或 items 的 id、明确回答的 id。严禁用 hintId、带 # 的编号、标题或原文。严格按 Schema 输出。",
+                "只生成本体骨架。逐个检查概念是否参与关系或继承。仅用于举例、界面展示或与业务对象作区分的背景名词，若无建模需要则不单独建类。重要独立概念可保留，禁止编造关联。围绕 goal 合并同义对象，结合 answers 和原文为业务规则准备概念、属性、关系和继承。key 使用英文字母开头的 ASCII 字母数字下划线串，中文名称写入 label。key 跨类型唯一，关系端点及 owner 必须已声明。每条关系的两个端点都要在 concepts 中声明，禁止为填补缺失端点而自关联。对于每个 X 只属于一个 Y 的规则，务必从 X 指向 Y，支持出向计数。例如“每个明细属于一个订单”用明细→订单，而非订单→明细。不得为了成对而额外添加逆向关系。knowledgeHints 仅供核实，evidenceIds 只填 fragments 或 items 的 id、明确回答的 id。严禁用 hintId、带 # 的编号、标题或原文。严格按 Schema 输出。",
                 schema(models,"Core").toString()),
             "RULES",String.join("\n",modeling,
                 "基于固定 skeleton 和原文生成 constraints、policies 和 coverage。不得修改骨架或复用已占用的 key。逐条核对规则、条件、例外，复杂计算和跨对象要求用有依据的文字政策保留。只返回这三个字段。",

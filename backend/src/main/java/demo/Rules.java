@@ -104,7 +104,7 @@ final class Rules {
                 owner=relation.get("target").asText();
             }
             var type=property(c,owner,p).path("dataType").asText();
-            require(valid(type,c.path("value")),p+"/value");
+            require(valid(type,c.path("value")),p+"/value","条件值须为该属性支持的同类型常量；政策涉及动态值、聚合或时间比较时请改用 conditionText");
             var op=text(c,"op",p);
             require(Set.of("EQ","NE").contains(op)||Set.of("integer","decimal").contains(type)
                 &&Set.of("GT","GE","LT","LE").contains(op),p+"/op");
